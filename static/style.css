@@ -175,3 +175,11 @@ fieldset.arbitre-box input,fieldset.arbitre-box select{margin:4px 6px 4px 0}
   th{font-size:11px}
   .wrap{padding:16px 12px 32px}
 }
+
+/* Menus de la page club : lisibles avec un zoom navigateur élevé */
+.trow select{width:100%;min-width:0}
+/* Écran étroit ou zoom élevé : les menus passent sous le nom du tireur */
+@media (max-width:700px){
+  .trow{grid-template-columns:44px minmax(0,1fr) !important}
+  .trow > :nth-child(n+3){grid-column:2}
+}

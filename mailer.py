@@ -69,8 +69,15 @@ def _badge(texte, bg, fg):
             f'border-radius:8px;background:{bg};color:{fg}">{texte}</span>')
 
 
+def _bouton(lien, texte):
+    """Lien cliquable (texte) plutôt que l'adresse en clair."""
+    return (f'<p style="margin:14px 0 0"><a href="{_esc(lien)}" style="display:inline-block;'
+            f'padding:9px 16px;border-radius:9px;background:#1f4fd1;color:#fff;'
+            f'text-decoration:none;font-weight:600">{_esc(texte)}</a></p>')
+
+
 def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
-                            intro=None, badge_texte="Confirmé"):
+                            intro=None, badge_texte="Confirmé", lien=None):
     OK_BG, OK = "#e9f5ee", "#2f7d4f"
     KO_BG, KO = "#f6e4e3", "#b3261e"
     TXT, MUT, BORD = "#1f2328", "#5f6b76", "#e0ddd5"
@@ -127,6 +134,7 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f' · <b style="color:{TXT}">{len(arbitres)}</b> arbitre(s)</p>'
         f'{intro_html}'
         f'{table}{arb}'
+        f'{_bouton(lien, "Modifier mes tireurs ici") if lien else ""}'
         f'<p style="margin:14px 0 0;color:{MUT};font-size:12px">'
         f'— Plateforme de confirmation LREGE</p>'
         f'</div></div>')
@@ -145,7 +153,18 @@ def construire_rappel(club_nom, competition_nom, date_limite, jours_restants, li
     return sujet, corps
 
 
-def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modification=False):
+def construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien):
+    return (
+        '<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2328">'
+        f'<p>Bonjour {_esc(club_nom)},</p>'
+        f'<p>La participation de votre club à « {_esc(competition_nom)} » n\'est pas encore confirmée.</p>'
+        f'<p>Date limite : {_esc(_date_fr(date_limite))} (J-{jours_restants}).</p>'
+        f'{_bouton(lien, "Je valide mes tireurs ici")}'
+        '<p style="color:#5f6b76;font-size:12px">— Plateforme de confirmation LREGE</p></div>')
+
+
+def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modification=False,
+                           lien=None):
     """Accusé envoyé AU CLUB après validation/modification, avec le détail confirmé."""
     presents = [t for t in tireurs if t.get("present")]
     absents = [t for t in tireurs if not t.get("present")]
@@ -173,6 +192,8 @@ def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modific
     lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                f" ({a.get('club', '')}, {a.get('niveau', '')})"
                for a in arbitres] or ["- (aucun)"]
+    if lien:
+        lignes += ["", f"Pour modifier vos tireurs avant la date limite : {lien}"]
     lignes += ["", "Une erreur ? Contactez le secrétariat avant la date limite.",
                "", "— Plateforme de confirmation LREGE"]
     return sujet, "\n".join(lignes)
@@ -240,7 +261,7 @@ def notifier_confirmation(competition_nom, club_nom, tireurs, arbitres, modifica
 
 
 def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitres,
-                         modification=False):
+                         modification=False, lien=None):
     """Accusé détaillé AU CLUB après validation/modification. Best-effort.
 
     Sans club_email, ne tente aucun envoi (retourne un résultat 'non envoyé').
@@ -249,12 +270,12 @@ def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitre
         return {"sent": False, "dry_run": False, "recipients": [],
                 "subject": None, "error": "club_email manquant"}
     sujet, corps = construire_accuse_club(competition_nom, club_nom, tireurs, arbitres,
-                                          modification=modification)
+                                          modification=modification, lien=lien)
     intro = ("Votre sélection a bien été mise à jour." if modification
              else "Votre confirmation a bien été enregistrée. Merci !")
     badge = "Modifié" if modification else "Confirmé"
     html = construire_message_html(competition_nom, club_nom, tireurs, arbitres,
-                                   intro=intro, badge_texte=badge)
+                                   intro=intro, badge_texte=badge, lien=lien)
     return _envoyer([club_email.strip()], sujet, corps, html)
 
 
@@ -268,4 +289,5 @@ def notifier_rappel_club(club_email, club_nom, competition_nom,
                          date_limite, jours_restants, lien):
     sujet, corps = construire_rappel(club_nom, competition_nom,
                                      date_limite, jours_restants, lien)
-    return _envoyer([club_email], sujet, corps)
+    html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien)
+    return _envoyer([club_email], sujet, corps, html)

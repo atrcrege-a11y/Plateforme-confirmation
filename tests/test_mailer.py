@@ -188,3 +188,21 @@ def test_notifier_creation_vers_secretariat():
     assert "atrcrege@gmail.com" in r["recipients"]
     assert "thomas.ducourant@gmail.com" in r["recipients"]
     assert r["dry_run"] is True
+
+
+# -- Liens cliquables (retours Thomas, 2026-12-18) -----------------------
+
+def test_accuse_club_contient_lien_modification():
+    lien = "https://exemple.test/c/tok-abc"
+    _, corps = mailer.construire_accuse_club("CDF", "CE X", TIREURS, ARBITRES, lien=lien)
+    assert lien in corps
+    html = mailer.construire_message_html("CDF", "CE X", TIREURS, ARBITRES, lien=lien)
+    assert f'href="{lien}"' in html and "Modifier mes tireurs ici" in html
+    # sans lien (mail secrétariat) : pas de bouton
+    assert "Modifier mes tireurs ici" not in mailer.construire_message_html("CDF", "CE X", TIREURS, [])
+
+
+def test_rappel_html_lien_cliquable():
+    lien = "https://exemple.test/c/tok-abc"
+    html = mailer.construire_rappel_html("CE X", "CDF", "2027-01-15", 3, lien)
+    assert f'href="{lien}"' in html and "Je valide mes tireurs ici" in html
