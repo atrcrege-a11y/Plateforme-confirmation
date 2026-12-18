@@ -38,7 +38,7 @@ def test_date_limite_fr_dans_mails():
 def test_message_detail_nominatif():
     sujet, corps = mailer.construire_message("CDF M15", "Escrime Nancy", TIREURS, ARBITRES)
     assert "Escrime Nancy" in sujet and "CDF M15" in sujet
-    assert "Tireurs présents (2)" in corps and "Tireurs absents (1)" in corps
+    assert "Tireurs confirmés (2)" in corps and "Tireurs désistés (1)" in corps
     assert "Léa Durand — veste M" in corps
     assert "Tom Petit — V1-V2" in corps
     assert "Paul Absent" in corps
@@ -82,7 +82,7 @@ def test_message_html_visuel():
     # Lignes tireurs : nom, section, présence, veste
     assert "Durand Léa" in html and "Hommes — Qualifiés" in html
     assert "Absent Paul" in html and "Dames — Remplaçants" in html
-    assert "Présent" in html and "Absent" in html
+    assert "Confirmé" in html and "Désisté" in html
     # Badges colorés (vert présent / rouge absent), comme le dashboard
     assert "#2f7d4f" in html and "#b3261e" in html
     # Arbitre nominatif
@@ -113,7 +113,7 @@ def test_accuse_club_detail():
         "CDF Équipes Sabre", "CE Strasbourg", TIREURS, ARBITRES)
     assert "enregistrée" in sujet and "CDF Équipes Sabre" in sujet
     assert "bien été enregistrée" in corps
-    assert "Présents (2)" in corps
+    assert "Confirmés (2)" in corps
     assert "Léa Durand — veste M" in corps          # détail présent
     assert "Max Roy (Nancy, national)" in corps      # arbitre
 

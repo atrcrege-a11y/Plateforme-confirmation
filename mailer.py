@@ -42,11 +42,11 @@ def construire_message(competition_nom, club_nom, tireurs, arbitres, modificatio
         "",
         f"Compétition : {competition_nom}",
         "",
-        f"Tireurs présents ({len(presents)}) :",
+        f"Tireurs confirmés ({len(presents)}) :",
     ]
     lignes += [_ligne_tireur(t) for t in presents] or ["- (aucun)"]
     if absents:
-        lignes += ["", f"Tireurs absents ({len(absents)}) :"]
+        lignes += ["", f"Tireurs désistés ({len(absents)}) :"]
         lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                    for a in absents]
     lignes += ["", f"Arbitres ({len(arbitres)}) :"]
@@ -83,8 +83,8 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
     for t in tireurs:
         nom = f"{_esc(t.get('nom', ''))} {_esc(t.get('prenom', ''))}".strip()
         sec = _esc(t.get("equipe") or t.get("section") or "—")
-        pres = (_badge("Présent", OK_BG, OK) if t.get("present")
-                else _badge("Absent", KO_BG, KO))
+        pres = (_badge("Confirmé", OK_BG, OK) if t.get("present")
+                else _badge("Désisté", KO_BG, KO))
         veste = _esc(t.get("taille_veste") or "—")
         lignes.append(
             f'<tr><td style="{TD}">{nom}</td>'
@@ -123,7 +123,7 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f'{_esc(club_nom)} &nbsp; {_badge(_esc(badge_texte), OK_BG, OK)}</h2>'
         f'<p style="margin:2px 0 0;color:{MUT};font-size:13px">{_esc(competition_nom)}</p>'
         f'<p style="margin:6px 0 0;color:{MUT};font-size:13px">'
-        f'<b style="color:{TXT}">{len(presents)}/{len(tireurs)}</b> présents'
+        f'<b style="color:{TXT}">{len(presents)}/{len(tireurs)}</b> confirmés'
         f' · <b style="color:{TXT}">{len(arbitres)}</b> arbitre(s)</p>'
         f'{intro_html}'
         f'{table}{arb}'
@@ -162,11 +162,11 @@ def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modific
         "",
         "Récapitulatif de ce que vous avez validé :",
         "",
-        f"Présents ({len(presents)}) :",
+        f"Confirmés ({len(presents)}) :",
     ]
     lignes += [_ligne_tireur(t) for t in presents] or ["- (aucun)"]
     if absents:
-        lignes += ["", f"Absents ({len(absents)}) :"]
+        lignes += ["", f"Désistés ({len(absents)}) :"]
         lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                    for a in absents]
     lignes += ["", f"Arbitres ({len(arbitres)}) :"]

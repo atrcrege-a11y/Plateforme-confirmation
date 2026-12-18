@@ -122,7 +122,7 @@
     const champHead = CHAMPS.map(ch => `<span>${ch.label}</span>`).join("");
     Object.keys(groups).forEach(g => {
       const h = document.createElement("div");
-      h.innerHTML = `<p class="teamttl">${g}</p><div class="trow" style="grid-template-columns:${cols(CHAMPS.length)};border-top:none;color:var(--mut);font-size:12px"><span>Rang</span><span>Tireur · club</span><span>Présent</span>${champHead}</div>`;
+      h.innerHTML = `<p class="teamttl">${g}</p><div class="trow" style="grid-template-columns:${cols(CHAMPS.length)};border-top:none;color:var(--mut);font-size:12px"><span>Rang</span><span>Tireur · club</span><span>Participation</span>${champHead}</div>`;
       box.appendChild(h);
       groups[g].forEach(q => {
         const saisie = q.saisie || {};
@@ -134,7 +134,7 @@
           let html =
             `<span class="mut">${q.rang_label || (q.rang ?? "")}</span>`+
             `<div>${q.prenom} ${q.nom}<br><span class="mut">${q.club || ""}</span></div>`+
-            `<select data-id="${q.id}" class="qp" onchange="syncRow(${q.id})"><option value="oui" ${present?"selected":""}>Oui</option><option value="non" ${present?"":"selected"}>Non</option></select>`;
+            `<select data-id="${q.id}" class="qp" onchange="syncRow(${q.id})"><option value="oui" ${present?"selected":""}>Confirmé</option><option value="non" ${present?"":"selected"}>Désisté</option></select>`;
           CHAMPS.forEach(ch => {
             const cur = saisie[ch.key] || "";
             const opts = '<option value="">—</option>' + ch.options.map(o => opt(o, cur)).join("");
@@ -169,7 +169,7 @@
     });
     const requis = CHAMPS.filter(ch => ch.required).map(ch => ch.key);
     if(parts.some(p => p.present && requis.some(k => !p[k]))){
-      err.style.display="block"; err.textContent = "Complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur présent."; return;
+      err.style.display="block"; err.textContent = "Complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur confirmé."; return;
     }
     const arb = DATA.arbitrage;
     let arbitres = [];

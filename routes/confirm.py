@@ -123,7 +123,7 @@ def enregistrer_confirmation(token):
             if p.get("present"):
                 for key in requis:
                     if not (p.get(key) or "").strip():
-                        abort(400, description=f"Champ '{key}' manquant pour un tireur présent")
+                        abort(400, description=f"Champ '{key}' manquant pour un tireur confirmé")
 
         conn.execute("DELETE FROM participation_tireur WHERE confirmation_id = ?", (conf["id"],))
         conn.execute("DELETE FROM arbitre WHERE confirmation_id = ?", (conf["id"],))

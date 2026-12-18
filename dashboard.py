@@ -151,14 +151,14 @@ def construire_xlsx(comp_nom, tireurs, arbitres):
     ws = wb.active
     ws.title = "Tireurs"
     entetes_t = ["Club", "Équipe", "Section", "Nom", "Prénom",
-                 "Présent", "Veste", "Catégorie d'âge"]
+                 "Participation", "Veste", "Catégorie d'âge"]
     ws.append(entetes_t)
     for c in ws[1]:
         c.font = gras
     for t in tireurs:
         ws.append([
             t["club"], t["equipe"], t["section"], t["nom"], t["prenom"],
-            "Oui" if t["present"] else "Non",
+            "Confirmé" if t["present"] else "Désisté",
             t["taille_veste"] or "", t["categorie_age"] or "",
         ])
     wa = wb.create_sheet("Arbitres")

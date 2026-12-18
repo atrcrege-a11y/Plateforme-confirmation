@@ -193,7 +193,7 @@ def export_saison(conn, saison, par):
         wc: ["Compétition", "Catégorie", "Format", "Arme", "Genre", "Date", "Lieu",
              "Date limite", "Clubs", "Clubs confirmés"],
         wt: ["Compétition", "Club", "Statut club", "Équipe", "Section", "Nom", "Prénom",
-             "Présent", "Veste", "Catégorie d'âge"],
+             "Participation", "Veste", "Catégorie d'âge"],
         wa: ["Compétition", "Club confirmant", "Nom", "Prénom", "Club arbitre", "Niveau"],
     }
     for ws, cols in entetes.items():
@@ -219,7 +219,8 @@ def export_saison(conn, saison, par):
                 "     AND pt.confirmation_id = cf.id "
                 "WHERE q.competition_id=? ORDER BY cl.nom, q.equipe, q.rang, q.nom",
                 (comp["id"],)).fetchall():
-            present = "" if t["present"] is None else ("Oui" if t["present"] else "Non")
+            present = ("Sans réponse" if t["present"] is None
+                       else ("Confirmé" if t["present"] else "Désisté"))
             wt.append([comp["nom"], t["club"],
                        "Confirmé" if t["statut"] == "confirmee" else "En attente",
                        t["equipe"], t["section"], t["nom"], t["prenom"], present,
