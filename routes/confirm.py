@@ -62,6 +62,7 @@ def lire_confirmation(token):
             },
             "club": {"id": club["id"], "nom": club["nom"]},
             "statut": conf["statut"],
+            "archivee": bool(comp["archivee"]),
             "arbitrage": {
                 "arbitres_requis": bool(comp["arbitres_requis"]),
                 "type_arbitrage": comp["type_arbitrage"],
@@ -95,7 +96,9 @@ def enregistrer_confirmation(token):
         # Modification = le club re-soumet une sélection DÉJÀ confirmée.
         est_modification = conf["statut"] == "confirmee"
         comp_id, club_id = conf["competition_id"], conf["club_id"]
-        comp = _row(conn, "SELECT categorie, nom FROM competition WHERE id = ?", (comp_id,))
+        comp = _row(conn, "SELECT categorie, nom, archivee FROM competition WHERE id = ?", (comp_id,))
+        if comp["archivee"]:
+            abort(409, description="Compétition archivée : confirmation close")
         club = _row(conn, "SELECT nom, email FROM club WHERE id = ?", (club_id,))
 
         ids = [p.get("qualifie_id") for p in participations]

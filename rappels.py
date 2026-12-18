@@ -44,7 +44,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
         "FROM confirmation cf "
         "JOIN club cl ON cl.id = cf.club_id "
         "JOIN competition co ON co.id = cf.competition_id "
-        "WHERE cf.statut = 'en_attente'"
+        "WHERE cf.statut = 'en_attente' AND co.archivee = 0"
     ).fetchall()
 
     cibles = []

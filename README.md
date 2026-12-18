@@ -17,11 +17,12 @@ python app.py            # http://127.0.0.1:5002
 ## Structure
 | Fichier | Rôle |
 |---|---|
-| `schema.sql` | Schéma SQLite (6 tables) — source de vérité |
+| `schema.sql` | Schéma SQLite (7 tables) — source de vérité |
 | `migrate.py` | Création/migration idempotente (PRAGMA user_version) |
 | `db.py` | Connexion SQLite (Row factory + foreign_keys ON) |
 | `app.py` | Fabrique Flask + route `/health` |
 | `routes/confirm.py` | Squelette : `/c/<token>` (lien magique), `/api/dashboard` |
+| `archives.py` | Archivage des compétitions, saisons, export Excel et purge par saison |
 | `tests/test_schema.py` | Tests schéma (migration, relations, contraintes, cascade) |
 
 ## Modèle de données
@@ -30,6 +31,18 @@ alimentent `qualifie` (qui est qualifié, par club). Le club accède via un **li
 magique** (`confirmation.token`, par club × compétition, sans mot de passe), ce qui
 crée/édite une `confirmation` ; il y rattache `participation_tireur` (présence,
 taille de veste M15, catégorie d'âge vétérans) et `arbitre` (Nom/Prénom/Club/Niveau).
+
+## Archivage et purge (schéma v6)
+- **Archiver** (bouton par compétition, ou « Archiver les compétitions terminées » =
+  date passée) : la compétition quitte le dashboard, reste consultable dans
+  « Voir les archives », le lien club passe en lecture seule, plus de relances.
+  Réversible (« Restaurer »). Un ré-import SelecGE de la même compétition la réactive.
+- **Saison** : du 1er septembre au 31 août, d'après la date de la compétition
+  (à défaut sa date limite).
+- **Purger une saison** (admin) : suppression définitive des compétitions archivées
+  de la saison (qualifiés, confirmations, arbitres), clubs conservés. Exige un
+  « Export Excel de la saison » fait depuis le dernier archivage, et la saisie du nom
+  de la saison. Trace dans `archive_saison`.
 
 ## Tests
 ```bash

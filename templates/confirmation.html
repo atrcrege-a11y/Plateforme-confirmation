@@ -26,7 +26,7 @@
     </div>
 
     <div id="err" class="err" style="display:none"></div>
-    <button class="primary" onclick="confirmer()">Confirmer mes tireurs</button>
+    <button class="primary" id="btnConfirmer" onclick="confirmer()">Confirmer mes tireurs</button>
   </div>
 
   <div id="done" style="display:none"></div>
@@ -52,6 +52,15 @@
     document.getElementById("loading").style.display = "none";
     document.getElementById("app").style.display = "block";
     rendu();
+    if(DATA.archivee) lectureSeule();
+  }
+
+  // Compétition archivée : consultation seule, plus de confirmation possible.
+  function lectureSeule(){
+    document.getElementById("cloison").innerHTML = "Cette compétition est <b>terminée et archivée</b> : les confirmations sont closes. Contactez le secrétariat de la Ligue pour toute question.";
+    document.querySelectorAll("#app input, #app select, #app textarea").forEach(el => { el.disabled = true; el.style.opacity = ".5"; });
+    const b = document.getElementById("btnConfirmer"); if(b) b.style.display = "none";
+    const st = document.getElementById("statut"); st.textContent = "Archivée"; st.className = "badge";
   }
 
   const GENRE_LABEL = { H: "Hommes", D: "Dames" };

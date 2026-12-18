@@ -13,6 +13,14 @@
 
 {% block content %}
 <div class="wrap">
+  <div class="card" id="toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <b id="vueTitre">Compétitions en cours</b>
+    <span style="margin-left:auto"></span>
+    <button id="btnTerminees" onclick="archiverTerminees()" style="font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer">Archiver les compétitions terminées</button>
+    <button id="btnVue" onclick="basculerVue()" style="font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer">Voir les archives</button>
+    <span id="toolmsg" class="mut"></span>
+  </div>
+  <div id="saisons"></div>
   <div id="loading" class="card mut">Chargement…</div>
   <div id="list"></div>
 </div>
@@ -25,6 +33,53 @@
   function dateFR(s){ const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(s||""); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]?" "+m[4]:""}` : (s||""); }
 
   const ROSTERS = {}, CATS = {};
+  const IS_ADMIN = {{ 'true' if user.role == 'admin' else 'false' }};
+  let VUE_ARCHIVES = false;
+
+  function basculerVue(){
+    VUE_ARCHIVES = !VUE_ARCHIVES;
+    document.getElementById('vueTitre').textContent = VUE_ARCHIVES ? 'Compétitions archivées' : 'Compétitions en cours';
+    document.getElementById('btnVue').textContent = VUE_ARCHIVES ? 'Retour aux compétitions en cours' : 'Voir les archives';
+    document.getElementById('btnTerminees').style.display = VUE_ARCHIVES ? 'none' : '';
+    charger();
+  }
+  async function poster(url, body){
+    const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body||{})});
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok) document.getElementById('toolmsg').textContent = 'Erreur : ' + (d.error || r.status);
+    return r.ok ? d : null;
+  }
+  async function archiverTerminees(){
+    if(!confirm("Archiver toutes les compétitions dont la date est passée ?\nElles restent consultables et restaurables dans les archives.")) return;
+    const d = await poster('/api/dashboard/archiver-terminees');
+    if(d){ document.getElementById('toolmsg').textContent = d.archivees.length + ' compétition(s) archivée(s).'; charger(); }
+  }
+  async function archiverComp(id){ if(await poster('/api/dashboard/archiver/'+id)) charger(); }
+  async function restaurerComp(id){ if(await poster('/api/dashboard/restaurer/'+id)) charger(); }
+  async function purgerSaison(saison){
+    const saisie = prompt(`SUPPRESSION DÉFINITIVE des compétitions archivées de la saison ${saison} (tireurs, confirmations, arbitres).\nCette action est irréversible.\n\nRetapez « ${saison} » pour confirmer :`);
+    if(saisie === null) return;
+    const d = await poster('/api/dashboard/purger', {saison, confirmation: saisie.trim()});
+    if(d){ document.getElementById('toolmsg').textContent = `Saison ${saison} : ${d.competitions_supprimees} compétition(s) supprimée(s).`; charger(); }
+  }
+  async function chargerSaisons(){
+    const box = document.getElementById('saisons');
+    if(!VUE_ARCHIVES){ box.innerHTML = ''; return; }
+    const r = await fetch('/api/dashboard/saisons');
+    if(!r.ok){ box.innerHTML = ''; return; }
+    const {saisons} = await r.json();
+    if(!saisons.length){ box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="card"><h2>Saisons archivées</h2><table>
+      <thead><tr><th>Saison</th><th>Compétitions</th><th>Dernier export</th><th></th></tr></thead>
+      <tbody>${saisons.map(s => `<tr>
+        <td>${esc(s.saison)}</td><td>${s.competitions}</td>
+        <td>${s.date_export ? esc(dateFR(s.date_export)) + ' par ' + esc(s.exporte_par||'') : '—'}</td>
+        <td style="text-align:right">
+          <a class="btn" href="/api/dashboard/export-saison/${encodeURIComponent(s.saison)}" onclick="setTimeout(chargerSaisons, 1500)">Export Excel de la saison</a>
+          ${IS_ADMIN ? `<button onclick="purgerSaison('${esc(s.saison)}')" ${s.purge_possible ? '' : 'disabled title="Exportez la saison en Excel avant de la purger"'} style="${BTN};border-color:#c0392b;color:#c0392b;${s.purge_possible ? '' : 'opacity:.4;cursor:not-allowed'}">Purger la saison</button>` : ''}
+        </td></tr>`).join('')}</tbody></table>
+      <p class="mut" style="margin:8px 0 0">La purge supprime définitivement les compétitions archivées de la saison. Elle n'est possible qu'après un export Excel fait depuis le dernier archivage.</p></div>`;
+  }
   const BTN = "font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer";
   function champFor(cat){
     const c = (cat||'').toUpperCase();
@@ -100,13 +155,14 @@
 
   async function charger(){
     const box = document.getElementById("list");
-    const r = await fetch("/api/dashboard");
+    chargerSaisons();
+    const r = await fetch("/api/dashboard" + (VUE_ARCHIVES ? "?archivees=1" : ""));
     if(r.status === 401){ window.location = "/login"; return; }
     if(!r.ok){ document.getElementById("loading").textContent = "Accès refusé."; return; }
     document.getElementById("loading").style.display = "none";
     const data = await r.json();
     box.innerHTML = "";
-    if(!data.competitions.length){ box.innerHTML = '<div class="card mut">Aucune compétition.</div>'; return; }
+    if(!data.competitions.length){ box.innerHTML = `<div class="card mut">${VUE_ARCHIVES ? 'Aucune compétition archivée.' : 'Aucune compétition en cours.'}</div>`; return; }
     const tree = groupTree(data.competitions);
     Object.keys(tree).sort((a,b) => catRank(a) - catRank(b) || a.localeCompare(b)).forEach(cat => {
       const nComp = Object.values(tree[cat]).reduce((s,armeObj) =>
@@ -165,13 +221,13 @@
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
         <td class="mut">${esc(k.confirme_par_email||'')}</td>
       </tr>
-      <tr class="detail"><td colspan="6" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px"><button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
+      <tr class="detail"><td colspan="6" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
     }).join("");
     div.innerHTML = `
       <div class="head">
         <div>
           <h2>${esc(c.nom)}</h2>
-          <p class="mut">genre ${esc(c.genre||'—')} · ${esc(dateFR(c.date))} ${c.lieu?'· '+esc(c.lieu):''}${c.date_limite?' — limite '+esc(dateFR(c.date_limite)):''}</p>
+          <p class="mut">${c.archivee ? `<span class="badge">Archivée · saison ${esc(c.saison)}</span> ` : ''}genre ${esc(c.genre||'—')} · ${esc(dateFR(c.date))} ${c.lieu?'· '+esc(c.lieu):''}${c.date_limite?' — limite '+esc(dateFR(c.date_limite)):''}</p>
         </div>
         <span class="badge ${complet?'ok':'warn'}">${c.clubs_confirmes}/${c.clubs_total} clubs</span>
       </div>
@@ -181,7 +237,10 @@
         <span><b>${c.tireurs_presents}</b> présents confirmés</span>
         <span><b>${c.arbitres}</b> arbitres</span>
         <span><b>${c.clubs_en_attente}</b> clubs en attente</span>
-        <span style="margin-left:auto"><a class="btn" href="/api/dashboard/export/${c.id}">Export Excel</a></span>
+        <span style="margin-left:auto"><a class="btn" href="/api/dashboard/export/${c.id}">Export Excel</a>
+          ${c.archivee
+            ? `<button onclick="restaurerComp(${c.id})" style="${BTN}">Restaurer</button>`
+            : `<button onclick="archiverComp(${c.id})" style="${BTN}">Archiver</button>`}</span>
       </div>
       <table>
         <thead><tr><th>Club</th><th>Statut</th><th>Présents/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th></tr></thead>
