@@ -2,7 +2,7 @@
 import os
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 8  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 9  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -37,6 +37,15 @@ MIGRATIONS = {
     ],
     8: [  # rappel quotas et critères, saisi par compétition (Clément, 2026-12-18)
         "ALTER TABLE competition ADD COLUMN rappel TEXT",
+    ],
+    9: [  # armes des clubs (page Clubs), remplies à l'import ; reprise de l'existant
+        "CREATE TABLE IF NOT EXISTS club_arme ("
+        " club_id INTEGER NOT NULL REFERENCES club(id) ON DELETE CASCADE,"
+        " arme TEXT NOT NULL, PRIMARY KEY (club_id, arme))",
+        "INSERT OR IGNORE INTO club_arme(club_id, arme) "
+        " SELECT DISTINCT q.club_id, co.arme FROM qualifie q "
+        " JOIN competition co ON co.id = q.competition_id "
+        " WHERE co.arme IS NOT NULL AND co.arme <> ''",
     ],
 }
 

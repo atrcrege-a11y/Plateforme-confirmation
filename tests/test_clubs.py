@@ -160,3 +160,40 @@ def test_suppression_refusee_si_historique(env):
     conn.commit(); conn.close()
     r = c.delete("/api/clubs/1")
     assert r.status_code == 409 and "archivée" in r.get_json()["error"]
+
+
+def test_armes_remplies_a_l_import_et_modifiables(env):
+    import import_selecge
+    conn = get_connection(env)
+    for arme, nom in (("E", "Comp épée"), ("Sabre laser", "Comp laser")):
+        import_selecge.importer(conn, {
+            "competition": {"nom": nom, "categorie": "M15", "format": "individuel", "arme": arme,
+                            "date": "2027-03-01"},
+            "qualifies": [{"nom": "X", "prenom": "Y", "club": "CE. Romarimontain"}]})
+    conn.commit(); conn.close()
+    c = _client()
+    rom = next(x for x in c.get("/api/clubs").get_json()["clubs"] if x["id"] == 2)
+    assert "epee" in rom["armes"] and "sabre_laser" in rom["armes"]
+    assert c.put("/api/clubs/2/armes", json={"armes": ["fleuret", "inconnue"]}).status_code == 200
+    rom = next(x for x in c.get("/api/clubs").get_json()["clubs"] if x["id"] == 2)
+    assert rom["armes"] == ["fleuret"]
+    # export → colonne Armes ; import avec Armes modifiées
+    ws = load_workbook(io.BytesIO(c.get("/api/clubs/export").data)).active
+    assert ws["E1"].value == "Armes"
+    assert next(r[4] for r in ws.iter_rows(values_only=True) if r[0] == "CE. Romarimontain") == "Fleuret"
+    fichier = _xlsx([["Club", "Mail", "Armes"], ["CE. Romarimontain", "romari@x.fr", "Épée, Sabre laser"]])
+    d = _importer(c, fichier, "c.xlsx", "appliquer").get_json()
+    assert d["modifications"][0]["club"] == "CE. Romarimontain"
+    rom = next(x for x in c.get("/api/clubs").get_json()["clubs"] if x["id"] == 2)
+    assert rom["armes"] == ["epee", "sabre_laser"]
+
+
+def test_migration_v9_reprend_les_armes(env):
+    conn = get_connection(env)
+    conn.execute("DELETE FROM club_arme")
+    conn.execute("PRAGMA user_version = 8"); conn.commit(); conn.close()
+    assert migrate.migrate(env) == migrate.SCHEMA_VERSION
+    conn = get_connection(env)
+    n = conn.execute("SELECT COUNT(*) FROM club_arme").fetchone()[0]
+    conn.close()
+    assert n > 0

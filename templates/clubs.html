@@ -13,6 +13,7 @@
 
 {% block head_extra %}
 <style>
+  .wrap{max-width:1500px}
   .clubs input{font:inherit;font-size:13px;width:100%;min-width:0;padding:6px 8px;border:1px solid var(--bord);border-radius:8px;background:#fff}
   .clubs input.err{border-color:var(--err)}
   .clubs tr.modifie td{background:var(--infobg)}
@@ -20,6 +21,9 @@
   .imp ul{margin:6px 0 10px 18px;padding:0;font-size:13px}
   .imp h3{font-size:14px;margin:12px 0 4px}
   .avant{color:var(--mut);text-decoration:line-through}
+  .chip{white-space:nowrap;font:inherit;font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--bord);background:#fff;color:var(--mut);cursor:pointer;margin:1px}
+  .chip.on{background:var(--infobg);border-color:var(--info);color:var(--info)}
+  .filtres .chip{font-size:13px;padding:4px 12px}
 </style>
 {% endblock %}
 
@@ -33,6 +37,7 @@
       <input id="fichier" type="file" accept=".xlsx,.csv" style="display:none" onchange="apercu()">
     </label>
     <span id="msg" class="mut"></span>
+    <div class="filtres" id="filtres" style="flex-basis:100%"></div>
   </div>
 
   <div id="import" class="card imp" style="display:none"></div>
@@ -40,17 +45,18 @@
   <div class="card">
     <p class="mut" style="margin:0">Modifie une ligne puis clique sur « Enregistrer ». Les relances et les récapitulatifs partent au mail principal et au mail secondaire. <span class="badge warn">À renseigner</span> = adresse provisoire mise par l'import SelecGE : les mails de ce club n'arrivent pas au club.</p>
     <table class="clubs">
-      <thead><tr><th style="width:28%">Club</th><th style="width:20%">Correspondant</th><th style="width:22%">Mail</th><th style="width:22%">Mail secondaire</th><th></th></tr></thead>
+      <thead><tr><th style="width:21%">Club</th><th style="width:14%">Correspondant</th><th style="width:17%">Mail</th><th style="width:17%">Mail secondaire</th><th style="min-width:200px">Armes</th><th></th></tr></thead>
       <tbody id="ajout">
         <tr style="background:var(--okbg)">
           <td><input id="n-nom" placeholder="Nouveau club"></td>
           <td><input id="n-correspondant" placeholder="Correspondant"></td>
           <td><input id="n-email" type="email" placeholder="Mail"></td>
           <td><input id="n-email2" type="email" placeholder="Mail secondaire"></td>
+          <td></td>
           <td><button class="btn" onclick="ajouter()">Ajouter</button></td>
         </tr>
       </tbody>
-      <tbody id="liste"><tr><td colspan="5" class="mut">Chargement…</td></tr></tbody>
+      <tbody id="liste"><tr><td colspan="6" class="mut">Chargement…</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -58,33 +64,52 @@
 
 {% block scripts %}
 <script>
-  let CLUBS = [];
+  let CLUBS = [], ARME = "";
+  const ARMES = [["fleuret", "Fleuret"], ["epee", "Épée"], ["sabre", "Sabre"], ["sabre_laser", "Sabre laser"]];
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-  const LIB = {correspondant: "correspondant", email: "mail", email2: "mail secondaire"};
+  const LIB = {correspondant: "correspondant", email: "mail", email2: "mail secondaire", armes: "armes"};
+
+  function filtres(){
+    const n = a => CLUBS.filter(c => !a || c.armes.includes(a)).length;
+    document.getElementById("filtres").innerHTML = [["", "Toutes les armes"], ...ARMES].map(([a, l]) =>
+      `<button class="chip ${ARME === a ? "on" : ""}" onclick="ARME='${a}'; rendu()">${l} (${n(a)})</button>`).join("");
+  }
+
+  async function basculerArme(id, arme){
+    const c = CLUBS.find(x => x.id === id);
+    const armes = c.armes.includes(arme) ? c.armes.filter(a => a !== arme) : [...c.armes, arme];
+    const r = await fetch(`/api/clubs/${id}/armes`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({armes})});
+    if(!r.ok){ info("Erreur", true); return; }
+    c.armes = ARMES.map(x => x[0]).filter(a => armes.includes(a));
+    rendu();
+  }
 
   async function charger(){
     const r = await fetch("/api/clubs");
-    if(!r.ok){ document.getElementById("liste").innerHTML = '<tr><td colspan="5">Accès refusé.</td></tr>'; return; }
+    if(!r.ok){ document.getElementById("liste").innerHTML = '<tr><td colspan="6">Accès refusé.</td></tr>'; return; }
     CLUBS = (await r.json()).clubs;
     rendu();
   }
 
   function rendu(){
     const f = document.getElementById("filtre").value.trim().toLowerCase();
-    const rows = CLUBS.filter(c => !f || [c.nom, c.correspondant, c.email, c.email2].join(" ").toLowerCase().includes(f));
+    filtres();
+    const rows = CLUBS.filter(c => (!ARME || c.armes.includes(ARME)) &&
+      (!f || [c.nom, c.correspondant, c.email, c.email2].join(" ").toLowerCase().includes(f)));
     document.getElementById("liste").innerHTML = rows.map(c => `
       <tr data-id="${c.id}">
         <td><input data-k="nom" value="${esc(c.nom)}" oninput="modif(${c.id})"></td>
         <td><input data-k="correspondant" value="${esc(c.correspondant)}" oninput="modif(${c.id})"></td>
         <td><input data-k="email" type="email" value="${esc(c.a_renseigner ? "" : c.email)}" placeholder="${c.a_renseigner ? "à renseigner" : ""}" oninput="modif(${c.id})"></td>
         <td><input data-k="email2" type="email" value="${esc(c.email2)}" oninput="modif(${c.id})"></td>
-        <td style="white-space:nowrap">${c.a_renseigner ? '<span class="badge warn">À renseigner</span> ' : ""}<button class="btn" disabled onclick="enregistrer(${c.id})">Enregistrer</button> <button class="btn" data-del onclick="supprimer(${c.id}, this)" style="color:var(--err);border-color:var(--err)">Supprimer</button></td>
-      </tr>`).join("") || '<tr><td colspan="5" class="mut">Aucun club.</td></tr>';
+        <td>${ARMES.map(([a, l]) => `<button class="chip ${c.armes.includes(a) ? "on" : ""}" title="Cliquer pour ajouter ou retirer" onclick="basculerArme(${c.id}, '${a}')">${l}</button>`).join("")}</td>
+        <td style="white-space:nowrap">${c.a_renseigner ? '<span class="badge warn">À renseigner</span> ' : ""}<button class="btn" data-save disabled onclick="enregistrer(${c.id})">Enregistrer</button> <button class="btn" data-del onclick="supprimer(${c.id}, this)" style="color:var(--err);border-color:var(--err)">Supprimer</button></td>
+      </tr>`).join("") || '<tr><td colspan="6" class="mut">Aucun club.</td></tr>';
   }
 
   function modif(id){
     const tr = document.querySelector(`tr[data-id="${id}"]`);
-    tr.classList.add("modifie"); tr.querySelector("button").disabled = false;
+    tr.classList.add("modifie"); tr.querySelector("[data-save]").disabled = false;
   }
 
   function info(texte, erreur){
@@ -155,7 +180,7 @@
       `<li><b>${esc(a.club)}</b> — ${esc(a.correspondant || "sans correspondant")} · ${esc(a.email)}${a.email2 ? " · " + esc(a.email2) : ""}</li>`).join("") + "</ul>" : "");
     h += `<h3>${d.modifications.length} club(s) modifié(s)</h3>` + (d.modifications.length ? "<ul>" + d.modifications.map(m =>
       `<li><b>${esc(m.club)}</b> : ` + Object.entries(m.changements).map(([k, v]) =>
-        `${LIB[k]} <span class="avant">${esc(v.avant) || "vide"}</span> → ${esc(v.apres) || "vide"}`).join(" ; ") + "</li>").join("") + "</ul>" : "");
+        `${LIB[k] || k} <span class="avant">${esc(v.avant) || "vide"}</span> → ${esc(v.apres) || "vide"}`).join(" ; ") + "</li>").join("") + "</ul>" : "");
     h += `<p class="mut">${d.identiques} club(s) inchangé(s).</p>`;
     if(d.erreurs.length) h += `<h3 style="color:var(--err)">${d.erreurs.length} ligne(s) ignorée(s)</h3><ul>` + d.erreurs.map(e =>
       `<li>Ligne ${e.ligne} (${esc(e.club) || "sans nom"}) : ${esc(e.erreurs.join(", "))}</li>`).join("") + "</ul>";
