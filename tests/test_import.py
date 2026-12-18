@@ -165,3 +165,15 @@ def test_creation_notifie_secretariat_une_seule_fois(client, monkeypatch):
     client.post(f"/api/import/{TOKEN}", json=_payload())   # création -> notifie
     client.post(f"/api/import/{TOKEN}", json=_payload())   # ré-import -> pas de notif
     assert calls == ["FÊTE DES JEUNES"]
+
+
+def test_club_reconnu_malgre_graphie_differente(client):
+    # Club renommé sur la page /clubs : SelecGE l'écrit autrement → pas de doublon
+    client.post(f"/api/import/{TOKEN}", json=_payload())
+    p = _payload()
+    p["competition"]["nom"] = "AUTRE COMPET"
+    for q in p["qualifies"]:
+        q["club"] = q["club"].upper().replace("Â", "A")   # « C.E. DE CHALONS »
+    r = client.post(f"/api/import/{TOKEN}", json=p)
+    assert r.get_json()["clubs_crees"] == 0
+    assert _counts(os.environ["PLATEFORME_DB"])["club"] == 2

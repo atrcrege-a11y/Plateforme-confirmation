@@ -114,7 +114,7 @@ def enregistrer_confirmation(token):
             abort(409, description="Compétition archivée : confirmation close")
         if not participations:
             abort(400, description="Choisis « Confirmé » ou « Désisté » pour au moins un tireur.")
-        club = _row(conn, "SELECT nom, email FROM club WHERE id = ?", (club_id,))
+        club = _row(conn, "SELECT nom, email, email2 FROM club WHERE id = ?", (club_id,))
 
         ids = [p.get("qualifie_id") for p in participations]
         if ids:
@@ -188,7 +188,8 @@ def enregistrer_confirmation(token):
                                       arbitres_detail, modification=est_modification)
         # Accusé détaillé au club (best-effort, n'altère pas la confirmation)
         from rappels import base_url
-        accuse = notifier_accuse_club(comp["nom"], club["nom"], club["email"],
+        from clubs import destinataires
+        accuse = notifier_accuse_club(comp["nom"], club["nom"], destinataires(club["email"], club["email2"]),
                                       tireurs_detail, arbitres_detail,
                                       lien=f"{base_url()}/c/{token}",
                                       modification=est_modification)

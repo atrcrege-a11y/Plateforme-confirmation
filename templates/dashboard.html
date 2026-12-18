@@ -6,6 +6,7 @@
 {% block header_right %}
 <div class="userbar">
   <span class="who">{{ user.nom }}{% if user.role == 'admin' %} (admin){% endif %}</span>
+  <a href="/clubs">Clubs</a>
   <a href="/logout">Déconnexion</a>
   <button class="btn-ghost" onclick="charger()">Actualiser</button>
 </div>

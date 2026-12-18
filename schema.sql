@@ -9,7 +9,9 @@ CREATE TABLE IF NOT EXISTS club (
     id        INTEGER PRIMARY KEY,
     nom       TEXT NOT NULL,
     code_ffe  TEXT UNIQUE,
-    email     TEXT NOT NULL
+    email     TEXT NOT NULL,
+    correspondant TEXT,
+    email2    TEXT
 );
 
 CREATE TABLE IF NOT EXISTS competition (

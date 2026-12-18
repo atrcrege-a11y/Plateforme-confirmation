@@ -260,13 +260,28 @@ def notifier_confirmation(competition_nom, club_nom, tireurs, arbitres, modifica
     return _envoyer(_recipients(), sujet, corps, html)
 
 
+def _adresses(club_email):
+    """club_email : une adresse, « a, b » ou une liste (mail principal + secondaire)."""
+    if isinstance(club_email, (list, tuple)):
+        items = club_email
+    else:
+        items = str(club_email or "").replace(";", ",").split(",")
+    out = []
+    for e in items:
+        e = (e or "").strip()
+        if e and e.lower() not in [x.lower() for x in out]:
+            out.append(e)
+    return out
+
+
 def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitres,
                          modification=False, lien=None):
     """Accusé détaillé AU CLUB après validation/modification. Best-effort.
 
     Sans club_email, ne tente aucun envoi (retourne un résultat 'non envoyé').
     """
-    if not (club_email or "").strip():
+    adresses = _adresses(club_email)
+    if not adresses:
         return {"sent": False, "dry_run": False, "recipients": [],
                 "subject": None, "error": "club_email manquant"}
     sujet, corps = construire_accuse_club(competition_nom, club_nom, tireurs, arbitres,
@@ -276,7 +291,7 @@ def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitre
     badge = "Modifié" if modification else "Confirmé"
     html = construire_message_html(competition_nom, club_nom, tireurs, arbitres,
                                    intro=intro, badge_texte=badge, lien=lien)
-    return _envoyer([club_email.strip()], sujet, corps, html)
+    return _envoyer(adresses, sujet, corps, html)
 
 
 def notifier_creation_selection(comp, resume):
@@ -290,4 +305,4 @@ def notifier_rappel_club(club_email, club_nom, competition_nom,
     sujet, corps = construire_rappel(club_nom, competition_nom,
                                      date_limite, jours_restants, lien)
     html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien)
-    return _envoyer([club_email], sujet, corps, html)
+    return _envoyer(_adresses(club_email), sujet, corps, html)
