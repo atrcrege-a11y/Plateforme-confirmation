@@ -152,4 +152,4 @@ def test_correction_erreur_400_lisible(client):
     r = client.post(f"/api/dashboard/corriger/{club['confirmation_id']}",
                     json={"participations": [{"qualifie_id": qid, "present": True}], "arbitres": []})
     assert r.status_code == 400
-    assert r.get_json()["error"] == "Veste manquante pour un tireur présent"
+    assert r.get_json()["error"] == "Veste manquante pour un tireur confirmé"

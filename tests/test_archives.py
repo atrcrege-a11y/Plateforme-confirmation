@@ -243,3 +243,14 @@ def test_correction_quart_finale_sans_veste(env):
     r = adm.post("/api/dashboard/corriger/1",
                  json={"participations": [{"qualifie_id": qid, "present": True}], "arbitres": []})
     assert r.status_code == 200
+
+
+def test_export_saison_libelles_participation(env):
+    """Libellés validés par Clément 2026-12-18 : Confirmé / Désisté / Sans réponse."""
+    conn = get_connection(env)
+    archives.archiver(conn, 1)
+    wb = load_workbook(io.BytesIO(archives.export_saison(conn, "2025-2026", "a@x.fr")))
+    ws = wb["Tireurs"]
+    assert ws.cell(1, 8).value == "Participation"
+    assert {ws.cell(r, 8).value for r in range(2, ws.max_row + 1)} == {"Sans réponse"}
+    conn.close()

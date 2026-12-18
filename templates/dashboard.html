@@ -100,7 +100,7 @@
     if(!roster.length){ cell.innerHTML = '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>'; return; }
     const champTh = champ ? `<th>${esc(champ.label)}</th>` : '';
     const body = roster.map(t => {
-      const pres = `<select class="corr-pres" data-qid="${t.qualifie_id}"><option value="oui"${t.present ? ' selected':''}>Présent</option><option value="non"${t.present ? '':' selected'}>Absent</option></select>`;
+      const pres = `<select class="corr-pres" data-qid="${t.qualifie_id}"><option value="oui"${t.present ? ' selected':''}>Confirmé</option><option value="non"${t.present ? '':' selected'}>Désisté</option></select>`;
       let champTd = '';
       if(champ){
         const cur = t[champ.key] || '';
@@ -109,7 +109,7 @@
       }
       return `<tr><td>${esc(t.nom)} ${esc(t.prenom)}</td><td>${esc(t.equipe||t.section||'—')}</td><td>${pres}</td>${champTd}</tr>`;
     }).join('');
-    cell.innerHTML = `<table class="sub"><thead><tr><th>Tireur</th><th>Équipe / section</th><th>Présence</th>${champTh}</tr></thead><tbody>${body}</tbody></table>`
+    cell.innerHTML = `<table class="sub"><thead><tr><th>Tireur</th><th>Équipe / section</th><th>Participation</th>${champTh}</tr></thead><tbody>${body}</tbody></table>`
       + `<div style="margin:8px 0"><button onclick="enregistrerCorrection(${confId})" style="${BTN}">Enregistrer la correction</button>`
       + ` <button onclick="charger()" style="${BTN}">Annuler</button>`
       + ` <span id="corrmsg-${confId}" class="mut" style="margin-left:8px"></span></div>`;
@@ -208,11 +208,11 @@
       ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
       const sub = roster.length
         ? `<table class="sub">
-             <thead><tr><th>Tireur</th><th>Équipe / section</th><th>Présence</th>${champ ? `<th>${esc(champ.label)}</th>` : ''}</tr></thead>
+             <thead><tr><th>Tireur</th><th>Équipe / section</th><th>Participation</th>${champ ? `<th>${esc(champ.label)}</th>` : ''}</tr></thead>
              <tbody>${roster.map(t => {
                const pres = !t.saisi
-                 ? '<span class="badge warn">À confirmer</span>'
-                 : (t.present ? '<span class="badge ok">Présent</span>' : '<span class="badge ko">Absent</span>');
+                 ? '<span class="badge warn">Sans réponse</span>'
+                 : (t.present ? '<span class="badge ok">Confirmé</span>' : '<span class="badge ko">Désisté</span>');
                return `<tr>
                  <td>${esc(t.nom)} ${esc(t.prenom)}</td>
                  <td>${esc(t.equipe || t.section || '—')}</td>
@@ -243,7 +243,7 @@
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="stats">
         <span><b>${attendusTotal}</b> qualifiés attendus</span>
-        <span><b>${c.tireurs_presents}</b> présents confirmés</span>
+        <span><b>${c.tireurs_presents}</b> tireurs confirmés</span>
         <span><b>${c.arbitres}</b> arbitres</span>
         <span><b>${c.clubs_en_attente}</b> clubs en attente</span>
         <span style="margin-left:auto"><a class="btn" href="/api/dashboard/export/${c.id}">Export Excel</a>
@@ -252,7 +252,7 @@
             : `<button onclick="archiverComp(${c.id})" style="${BTN}">Archiver</button>`}</span>
       </div>
       <table>
-        <thead><tr><th>Club</th><th>Statut</th><th>Présents/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th></tr></thead>
+        <thead><tr><th>Club</th><th>Statut</th><th>Confirmés/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6" class="mut">Aucun club.</td></tr>'}</tbody>
       </table>`;
     return div;
