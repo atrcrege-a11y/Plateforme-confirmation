@@ -207,3 +207,17 @@ def test_club_envoi_vide_refuse(client):
     r = client.post("/api/confirm/tok-chalons", json={"participations": []})
     assert r.status_code == 400
     assert client.get("/api/c/tok-chalons").get_json()["statut"] == "en_attente"
+
+
+def test_recap_club_inclut_les_tireurs_sans_reponse(client, monkeypatch):
+    import routes.confirm as rc
+    vu = {}
+    monkeypatch.setattr(rc, "notifier_accuse_club",
+                        lambda comp, club, dest, tireurs, arb, **k: (vu.setdefault("t", tireurs),
+                        {"sent": False, "dry_run": True, "recipients": [], "error": None})[1])
+    data = client.get("/api/c/tok-chalons").get_json()
+    mine = [q for q in data["qualifies"] if q["mine"]]
+    client.post("/api/confirm/tok-chalons", json={"participations": [
+        {"qualifie_id": mine[0]["id"], "present": True, "taille_veste": "M"}]})
+    etats = {t["nom"]: t["present"] for t in vu["t"]}
+    assert etats == {mine[0]["nom"]: True, mine[1]["nom"]: None}
