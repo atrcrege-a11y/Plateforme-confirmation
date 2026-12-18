@@ -77,7 +77,7 @@ def test_message_html_visuel():
     assert "Confirmé" in html
     assert "1/2" in html  # 1 présent / 2 tireurs
     # Colonnes du tableau (mêmes intitulés que le dashboard)
-    for col in ("Tireur", "Équipe / section", "Présence", "Veste"):
+    for col in ("Tireur", "Équipe / section", "Participation", "Veste"):
         assert col in html
     # Lignes tireurs : nom, section, présence, veste
     assert "Durand Léa" in html and "Hommes — Qualifiés" in html
