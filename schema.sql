@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS competition (
     source_arbitres TEXT NOT NULL DEFAULT 'aucun',
     -- archivage (v6) : masquée du dashboard, lien club en lecture seule
     archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1
-    date_archivage  TEXT
+    date_archivage  TEXT,
+    rappel          TEXT                           -- v8 : rappel quotas et critères (texte libre)
 );
 
 -- Suivi export / purge par saison (v6) -------------------------------

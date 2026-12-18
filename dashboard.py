@@ -22,7 +22,7 @@ def agreger(conn, archivees=False, saison=None):
     from champs import champs_tireur
     competitions = conn.execute(
         "SELECT id, nom, categorie, format, arme, genre, date, lieu, date_limite, "
-        "       archivee, date_archivage "
+        "       archivee, date_archivage, rappel "
         "FROM competition WHERE archivee = ? ORDER BY date_limite, nom",
         (1 if archivees else 0,),
     ).fetchall()
@@ -112,6 +112,7 @@ def agreger(conn, archivees=False, saison=None):
             "date": comp["date"], "lieu": comp["lieu"],
             "date_limite": comp["date_limite"], "clubs_total": total,
             "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
+            "rappel": comp["rappel"] or "",
             "saison": saison_de(comp["date"], comp["date_limite"]),
             "champs": champs_tireur(comp["categorie"], comp["nom"]),
             "clubs_confirmes": n_confirmes, "clubs_en_attente": total - n_confirmes,

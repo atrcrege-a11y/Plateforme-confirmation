@@ -39,7 +39,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
     """
     rows = conn.execute(
         "SELECT cf.token, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
-        "       co.nom AS competition_nom, co.date_limite "
+        "       co.nom AS competition_nom, co.date_limite, co.rappel "
         "FROM confirmation cf "
         "JOIN club cl ON cl.id = cf.club_id "
         "JOIN competition co ON co.id = cf.competition_id "
@@ -61,6 +61,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
                 "competition_nom": r["competition_nom"],
                 "date_limite": r["date_limite"],
                 "jours_restants": restants,
+                "rappel": r["rappel"],
             })
     return cibles
 
@@ -74,7 +75,7 @@ def envoyer_rappels(conn, today=None, url=None):
         lien = f"{url}/c/{c['token']}"
         notif = notifier_rappel_club(
             c["club_email"], c["club_nom"], c["competition_nom"],
-            c["date_limite"], c["jours_restants"], lien)
+            c["date_limite"], c["jours_restants"], lien, rappel=c["rappel"])
         resultats.append({**c, "lien": lien,
                           "sent": notif["sent"], "dry_run": notif["dry_run"],
                           "error": notif["error"]})

@@ -177,3 +177,16 @@ def test_club_reconnu_malgre_graphie_differente(client):
     r = client.post(f"/api/import/{TOKEN}", json=p)
     assert r.get_json()["clubs_crees"] == 0
     assert _counts(os.environ["PLATEFORME_DB"])["club"] == 2
+
+
+def test_rappel_quotas_transmis_par_selecge(client):
+    p = _payload()
+    p["competition"]["rappel"] = "Quota LREGE : 2 places par arme.\nOpen : à confirmer."
+    client.post(f"/api/import/{TOKEN}", json=p)
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    assert conn.execute("SELECT rappel FROM competition").fetchone()[0].startswith("Quota LREGE")
+    conn.execute("UPDATE competition SET rappel='corrigé à la main'"); conn.commit(); conn.close()
+    client.post(f"/api/import/{TOKEN}", json=_payload())      # ré-import sans rappel : conservé
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    assert conn.execute("SELECT rappel FROM competition").fetchone()[0] == "corrigé à la main"
+    conn.close()

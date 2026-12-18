@@ -236,3 +236,22 @@ def test_recap_garcons_et_filles_en_deux_blocs():
     # sans genre : un seul bloc, pas de titre
     sans = [{k: v for k, v in t.items() if k != "genre"} for t in tireurs]
     assert "Garçons" not in mailer.construire_message_html("CDF", "CE X", sans, [])
+
+
+def test_rappel_quotas_dans_les_mails():
+    rap = "Quota LREGE : 2 places.\nOpen : à confirmer."
+    html = mailer.construire_message_html("CDF", "CE X", TIREURS, [], rappel=rap)
+    assert "Rappel quotas et critères" in html and "Quota LREGE : 2 places." in html
+    _, corps = mailer.construire_accuse_club("CDF", "CE X", TIREURS, [], rappel=rap)
+    assert "Rappel quotas et critères :" in corps and "Open : à confirmer." in corps
+    assert "Quota LREGE" in mailer.construire_rappel_html("CE X", "CDF", "2027-01-15", 3, "https://x", rappel=rap)
+    assert "Rappel quotas" not in mailer.construire_message_html("CDF", "CE X", TIREURS, [])
+
+
+def test_mention_redirection_dans_les_mails_club():
+    lien = "https://exemple.test/c/t"
+    assert "Avertissement de redirection" in mailer.construire_message_html("C", "X", TIREURS, [], lien=lien)
+    assert "Avertissement de redirection" in mailer.construire_accuse_club("C", "X", TIREURS, [], lien=lien)[1]
+    assert "Avertissement de redirection" in mailer.construire_rappel("X", "C", "2027-01-15", 3, lien)[1]
+    assert "Avertissement de redirection" in mailer.construire_rappel_html("X", "C", "2027-01-15", 3, lien)
+    assert "Avertissement de redirection" not in mailer.construire_message_html("C", "X", TIREURS, [])

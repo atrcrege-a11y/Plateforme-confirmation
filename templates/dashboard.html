@@ -255,6 +255,15 @@
             ? `<button onclick="restaurerComp(${c.id})" style="${BTN}">Restaurer</button>`
             : `<button onclick="archiverComp(${c.id})" style="${BTN}">Archiver</button>`}</span>
       </div>
+      <details class="rappel" ${c.rappel ? 'open' : ''} style="margin:10px 0 0">
+        <summary style="cursor:pointer;font-size:13px;color:var(--info)">Rappel quotas et critères ${c.rappel ? '' : '<span class="mut">(vide : rien n\'est affiché aux clubs)</span>'}</summary>
+        <textarea id="rappel-${c.id}" rows="4" placeholder="Ex. : 2 places quota LREGE par arme, puis classement régional. Épreuve open : à confirmer par le club."
+          style="width:100%;margin-top:6px;font:inherit;font-size:13px;padding:8px;border:1px solid var(--bord);border-radius:8px">${esc(c.rappel || '')}</textarea>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
+          <button onclick="enregistrerRappel(${c.id})" style="${BTN}">Enregistrer le rappel</button>
+          <span class="mut" id="rappelmsg-${c.id}">Affiché sur la page club, dans le récapitulatif et dans les relances.</span>
+        </div>
+      </details>
       <table>
         <thead><tr><th>Club</th><th>Statut</th><th>Confirmés/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="6" class="mut">Aucun club.</td></tr>'}</tbody>
@@ -263,5 +272,13 @@
   }
 
   charger();
+  async function enregistrerRappel(id){
+    const texte = document.getElementById(`rappel-${id}`).value;
+    const msg = document.getElementById(`rappelmsg-${id}`);
+    const r = await fetch(`/api/dashboard/rappel/${id}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({rappel: texte})});
+    const d = await r.json().catch(() => ({}));
+    msg.textContent = r.ok ? "Rappel enregistré." : (d.error || "Erreur");
+    msg.style.color = r.ok ? "var(--ok)" : "var(--err)";
+  }
 </script>
 {% endblock %}

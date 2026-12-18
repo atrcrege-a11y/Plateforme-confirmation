@@ -44,6 +44,34 @@ def api_modifier(club_id):
         conn.close()
 
 
+@bp.route("/api/clubs", methods=["POST"])
+@auth.api_auth(*VUE)
+def api_ajouter():
+    d = request.get_json(silent=True) or {}
+    conn = get_connection()
+    try:
+        cid, err = clubs.ajouter(conn, d.get("nom"), d.get("correspondant"), d.get("email"),
+                                 d.get("email2"))
+        if err:
+            abort(400, description=" ; ".join(err))
+        return jsonify({"ok": True, "id": cid}), 201
+    finally:
+        conn.close()
+
+
+@bp.route("/api/clubs/<int:club_id>", methods=["DELETE"])
+@auth.api_auth(*VUE)
+def api_supprimer(club_id):
+    conn = get_connection()
+    try:
+        err = clubs.supprimer(conn, club_id)
+        if err:
+            abort(404 if err == ["club introuvable"] else 409, description=" ; ".join(err))
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
 @bp.route("/api/clubs/export", methods=["GET"])
 @auth.api_auth(*VUE)
 def api_export():

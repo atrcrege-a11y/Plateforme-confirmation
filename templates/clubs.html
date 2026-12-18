@@ -41,6 +41,15 @@
     <p class="mut" style="margin:0">Modifie une ligne puis clique sur « Enregistrer ». Les relances et les récapitulatifs partent au mail principal et au mail secondaire. <span class="badge warn">À renseigner</span> = adresse provisoire mise par l'import SelecGE : les mails de ce club n'arrivent pas au club.</p>
     <table class="clubs">
       <thead><tr><th style="width:28%">Club</th><th style="width:20%">Correspondant</th><th style="width:22%">Mail</th><th style="width:22%">Mail secondaire</th><th></th></tr></thead>
+      <tbody id="ajout">
+        <tr style="background:var(--okbg)">
+          <td><input id="n-nom" placeholder="Nouveau club"></td>
+          <td><input id="n-correspondant" placeholder="Correspondant"></td>
+          <td><input id="n-email" type="email" placeholder="Mail"></td>
+          <td><input id="n-email2" type="email" placeholder="Mail secondaire"></td>
+          <td><button class="btn" onclick="ajouter()">Ajouter</button></td>
+        </tr>
+      </tbody>
       <tbody id="liste"><tr><td colspan="5" class="mut">Chargement…</td></tr></tbody>
     </table>
   </div>
@@ -69,13 +78,41 @@
         <td><input data-k="correspondant" value="${esc(c.correspondant)}" oninput="modif(${c.id})"></td>
         <td><input data-k="email" type="email" value="${esc(c.a_renseigner ? "" : c.email)}" placeholder="${c.a_renseigner ? "à renseigner" : ""}" oninput="modif(${c.id})"></td>
         <td><input data-k="email2" type="email" value="${esc(c.email2)}" oninput="modif(${c.id})"></td>
-        <td style="white-space:nowrap">${c.a_renseigner ? '<span class="badge warn">À renseigner</span> ' : ""}<button class="btn" disabled onclick="enregistrer(${c.id})">Enregistrer</button></td>
+        <td style="white-space:nowrap">${c.a_renseigner ? '<span class="badge warn">À renseigner</span> ' : ""}<button class="btn" disabled onclick="enregistrer(${c.id})">Enregistrer</button> <button class="btn" data-del onclick="supprimer(${c.id}, this)" style="color:var(--err);border-color:var(--err)">Supprimer</button></td>
       </tr>`).join("") || '<tr><td colspan="5" class="mut">Aucun club.</td></tr>';
   }
 
   function modif(id){
     const tr = document.querySelector(`tr[data-id="${id}"]`);
     tr.classList.add("modifie"); tr.querySelector("button").disabled = false;
+  }
+
+  function info(texte, erreur){
+    const msg = document.getElementById("msg");
+    msg.textContent = texte; msg.style.color = erreur ? "var(--err)" : "";
+  }
+
+  async function ajouter(){
+    const d = {}; ["nom", "correspondant", "email", "email2"].forEach(k => d[k] = document.getElementById("n-" + k).value.trim());
+    const r = await fetch("/api/clubs", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(d)});
+    if(!r.ok){ info((await r.json().catch(() => ({}))).error || "Erreur", true); return; }
+    ["nom", "correspondant", "email", "email2"].forEach(k => document.getElementById("n-" + k).value = "");
+    info(`Club « ${d.nom} » ajouté.`);
+    await charger();
+  }
+
+  // Suppression en deux clics (pas de boîte de dialogue) ; refusée par le serveur si le club a un historique
+  async function supprimer(id, btn){
+    if(btn.dataset.armed !== "1"){
+      btn.dataset.armed = "1"; btn.textContent = "Confirmer la suppression";
+      setTimeout(() => { if(btn.isConnected){ btn.dataset.armed = ""; btn.textContent = "Supprimer"; } }, 5000);
+      return;
+    }
+    const nom = (CLUBS.find(c => c.id === id) || {}).nom || "";
+    const r = await fetch(`/api/clubs/${id}`, {method: "DELETE"});
+    if(!r.ok){ info((await r.json().catch(() => ({}))).error || "Erreur", true); btn.dataset.armed = ""; btn.textContent = "Supprimer"; return; }
+    info(`Club « ${nom} » supprimé.`);
+    await charger();
   }
 
   async function enregistrer(id){

@@ -16,6 +16,9 @@
         <span class="badge" id="statut"></span>
       </div>
       <p class="mut" id="cloison" style="margin:10px 0 0"></p>
+      <div id="rappel" style="display:none;margin:12px 0 0;padding:10px 12px;border-radius:9px;background:var(--infobg);font-size:14px">
+        <b>Rappel quotas et critères</b><div id="rappelTxt" style="white-space:pre-wrap;margin-top:4px"></div>
+      </div>
     </div>
 
     <div class="card"><div id="qualifies"></div></div>
@@ -51,18 +54,43 @@
     return 0;
   }
   function nbConfirmes(){ return [...document.querySelectorAll(".qp")].filter(s => s.value === "oui").length; }
+  // Arbitres : obligatoires selon les tireurs confirmés (standard : dès seuil1 = 4),
+  // facultatifs mais possibles en dessous (Clément, 2026-12-18).
+  let EXTRA = null;  // nb d'arbitres facultatifs ajoutés par le club
+  function arbitrageActif(){
+    const a = DATA.arbitrage; return !!a.arbitres_requis && (a.type_arbitrage || "none") !== "none";
+  }
   function majArbitres(){
-    const n = arbitresRequis(nbConfirmes());
+    const conf = nbConfirmes(), n = arbitresRequis(conf);
     const card = document.getElementById("arbitrageCard"), box = document.getElementById("arbitres");
-    if(n > 0){
-      const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : DATA.arbitres;
-      card.style.display = "block";
-      document.getElementById("arbReq").textContent = `(${n} requis · ${DATA.arbitrage.type_arbitrage}, selon les tireurs confirmés)`;
-      if(box.querySelectorAll("fieldset.arbitre-box").length !== n) Arbitres.render(box, n, deja);
-    } else {
-      card.style.display = "none"; box.innerHTML = "";
+    if(!arbitrageActif() || conf === 0){ card.style.display = "none"; box.innerHTML = ""; return n; }
+    if(EXTRA === null) EXTRA = Math.max(0, (DATA.arbitres || []).length - n);
+    const total = n + EXTRA;
+    const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : (DATA.arbitres || []);
+    card.style.display = "block";
+    const seuil = DATA.arbitrage.seuil1 ?? 4;
+    document.getElementById("arbReq").textContent = n > 0
+      ? `(${n} obligatoire${n > 1 ? "s" : ""}, selon vos tireurs confirmés)`
+      : (DATA.arbitrage.type_arbitrage === "standard"
+          ? `(facultatif : obligatoire à partir de ${seuil} tireurs confirmés)` : "(facultatif)");
+    if(box.querySelectorAll("fieldset.arbitre-box").length !== total || box.dataset.n !== String(n)){
+      if(total > 0) Arbitres.render(box, total, deja); else box.innerHTML = "";
+      box.dataset.n = String(n);
+      box.querySelectorAll("fieldset.arbitre-box").forEach((fs, i) => {
+        if(i >= n) fs.querySelector("legend").textContent = `Arbitre ${i + 1} (facultatif)`;
+      });
+      const btns = document.createElement("div");
+      btns.style.cssText = "display:flex;gap:8px;margin-top:8px";
+      btns.innerHTML = `<button type="button" class="btn" onclick="EXTRA++; majArbitres()">+ Ajouter un arbitre${n > 0 ? " supplémentaire" : ""}</button>` +
+        (EXTRA > 0 ? `<button type="button" class="btn" onclick="EXTRA--; majArbitres()">Retirer le dernier</button>` : "");
+      box.appendChild(btns);
     }
     return n;
+  }
+  // Arbitres à envoyer : les obligatoires + les facultatifs remplis (même partiellement, pour signaler l'oubli)
+  function arbitresSaisis(n){
+    const liste = Arbitres.collect(document.getElementById("arbitres"));
+    return liste.filter((a, i) => i < n || a.nom || a.prenom || a.club || a.niveau);
   }
   function opt(v, sel){ return `<option value="${v}" ${v===sel?"selected":""}>${v}</option>`; }
   // Date ISO -> français JJ/MM/AAAA (+ HH:MM si présent) ; inchangé sinon
@@ -73,6 +101,10 @@
     if(r.status === 404){ document.getElementById("loading").textContent = "Lien invalide ou expiré."; return; }
     DATA = await r.json();
     CHAMPS = DATA.competition.champs || [];
+    if(DATA.competition.rappel){
+      document.getElementById("rappelTxt").textContent = DATA.competition.rappel;
+      document.getElementById("rappel").style.display = "block";
+    }
     document.getElementById("loading").style.display = "none";
     document.getElementById("app").style.display = "block";
     rendu();
@@ -201,8 +233,8 @@
     }
     let arbitres = [];
     const nArb = majArbitres();
-    if(nArb > 0){
-      arbitres = Arbitres.collect(document.getElementById("arbitres"));
+    if(arbitrageActif() && nbConfirmes() > 0){
+      arbitres = arbitresSaisis(nArb);
       const v = Arbitres.valider(arbitres, nArb);
       if(!v.ok){ err.style.display="block"; err.textContent = v.errors.join("  "); return; }
     }

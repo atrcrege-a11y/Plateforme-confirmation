@@ -95,15 +95,59 @@ def modifier(conn, club_id, correspondant, email, email2, nom=None):
     nom = _propre(nom) or row["nom"]
     correspondant, email, email2 = _propre(correspondant), _propre(email), _propre(email2)
     err = verifier(nom, email, email2)
-    if not err and nom != row["nom"]:
-        autre = [c for c in conn.execute("SELECT id, nom FROM club WHERE id<>?", (club_id,))
-                 if cle(c["nom"]) == cle(nom)]
-        if autre:
-            err.append(f"un autre club porte déjà ce nom : {autre[0]['nom']}")
+    if not err and nom != row["nom"] and _nom_pris(conn, nom, club_id):
+        err.append(f"un autre club porte déjà ce nom : {_nom_pris(conn, nom, club_id)}")
     if err:
         return err
     conn.execute("UPDATE club SET nom=?, correspondant=?, email=?, email2=? WHERE id=?",
                  (nom, correspondant or None, email, email2 or None, club_id))
+    conn.commit()
+    return []
+
+
+def _nom_pris(conn, nom, sauf_id=None):
+    k = cle(nom)
+    for c in conn.execute("SELECT id, nom FROM club"):
+        if c["id"] != sauf_id and cle(c["nom"]) == k:
+            return c["nom"]
+    return None
+
+
+def ajouter(conn, nom, correspondant, email, email2):
+    """Ajoute un club. Retourne (id, erreurs)."""
+    nom, correspondant = _propre(nom), _propre(correspondant)
+    email, email2 = _propre(email).lower(), _propre(email2).lower()
+    err = verifier(nom, email, email2)
+    if not err and _nom_pris(conn, nom):
+        err.append(f"ce club existe déjà : {_nom_pris(conn, nom)}")
+    if err:
+        return None, err
+    cur = conn.execute("INSERT INTO club(nom, correspondant, email, email2) VALUES (?,?,?,?)",
+                       (nom, correspondant or None, email, email2 or None))
+    conn.commit()
+    return cur.lastrowid, []
+
+
+def supprimer(conn, club_id):
+    """Supprime un club SANS historique. Refus si le club a des tireurs ou des
+    confirmations (même archivées) : la suppression effacerait cet historique en cascade."""
+    row = conn.execute("SELECT nom FROM club WHERE id=?", (club_id,)).fetchone()
+    if row is None:
+        return ["club introuvable"]
+    comps = conn.execute(
+        "SELECT DISTINCT co.nom, co.archivee FROM competition co "
+        "WHERE co.id IN (SELECT competition_id FROM qualifie WHERE club_id=? "
+        "                UNION SELECT competition_id FROM confirmation WHERE club_id=?)",
+        (club_id, club_id)).fetchall()
+    if comps:
+        actives = [c["nom"] for c in comps if not c["archivee"]]
+        if actives:
+            return [f"suppression impossible : le club a des tireurs dans {len(actives)} "
+                    f"compétition(s) en cours ({', '.join(actives[:3])}"
+                    f"{'…' if len(actives) > 3 else ''})"]
+        return [f"suppression impossible : le club figure dans {len(comps)} compétition(s) "
+                "archivée(s). Purge d'abord la saison concernée (tableau de bord, archives)."]
+    conn.execute("DELETE FROM club WHERE id=?", (club_id,))
     conn.commit()
     return []
 

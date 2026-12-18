@@ -206,3 +206,12 @@ def test_correction_tout_sans_reponse_repasse_en_attente(client):
                  if k["confirmation_id"] == cid)
     assert clubb["statut"] == "en_attente"
     assert not any(a["saisi"] for a in clubb["attendus"])
+
+
+def test_rappel_saisi_au_tableau_de_bord_visible_par_le_club(client):
+    r = client.post("/api/dashboard/rappel/1", json={"rappel": "  2 places quota LREGE  "})
+    assert r.status_code == 200
+    comp1 = next(c for c in client.get("/api/dashboard").get_json()["competitions"] if c["id"] == 1)
+    assert comp1["rappel"] == "2 places quota LREGE"
+    assert client.get("/api/c/tok-chalons").get_json()["competition"]["rappel"] == "2 places quota LREGE"
+    assert client.post("/api/dashboard/rappel/999", json={"rappel": "x"}).status_code == 404
