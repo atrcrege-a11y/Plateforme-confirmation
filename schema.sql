@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS competition (
     rappel          TEXT                           -- v8 : rappel quotas et critères (texte libre)
 );
 
+-- Armes pratiquées par club (v9) : remplies à chaque import de sélection
+CREATE TABLE IF NOT EXISTS club_arme (
+    club_id INTEGER NOT NULL REFERENCES club(id) ON DELETE CASCADE,
+    arme    TEXT NOT NULL,                         -- epee | fleuret | sabre | sabre_laser
+    PRIMARY KEY (club_id, arme)
+);
+
 -- Suivi export / purge par saison (v6) -------------------------------
 CREATE TABLE IF NOT EXISTS archive_saison (
     saison      TEXT PRIMARY KEY,                  -- '2025-2026'

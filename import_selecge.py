@@ -42,6 +42,9 @@ _ARME_CANON = {
     "e": "epee", "f": "fleuret", "s": "sabre",
     "epee": "epee", "épée": "epee", "épee": "epee", "epée": "epee",
     "fleuret": "fleuret", "sabre": "sabre",
+    # Sabre laser (Clément, 2026-12-18) : plusieurs graphies acceptées
+    "sl": "sabre_laser", "sabre laser": "sabre_laser", "sabre_laser": "sabre_laser",
+    "sabre-laser": "sabre_laser", "laser": "sabre_laser",
 }
 
 def _canon_arme(a):
@@ -212,6 +215,13 @@ def importer(conn, payload):
 
     for club_id in clubs_vus:
         _ensure_confirmation(conn, comp_id, club_id, stats)
+
+    # Armes du club (page Clubs) : complétées à chaque import, jamais retirées
+    arme = conn.execute("SELECT arme FROM competition WHERE id=?", (comp_id,)).fetchone()["arme"]
+    if arme:
+        for club_id in clubs_vus:
+            conn.execute("INSERT OR IGNORE INTO club_arme(club_id, arme) VALUES (?,?)",
+                         (club_id, arme))
 
     return {
         "competition_id": comp_id,

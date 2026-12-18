@@ -59,6 +59,20 @@ def api_ajouter():
         conn.close()
 
 
+@bp.route("/api/clubs/<int:club_id>/armes", methods=["PUT"])
+@auth.api_auth(*VUE)
+def api_armes(club_id):
+    armes = (request.get_json(silent=True) or {}).get("armes") or []
+    conn = get_connection()
+    try:
+        if not conn.execute("SELECT 1 FROM club WHERE id=?", (club_id,)).fetchone():
+            abort(404, description="club introuvable")
+        clubs.definir_armes(conn, club_id, [a for a in armes if isinstance(a, str)])
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
 @bp.route("/api/clubs/<int:club_id>", methods=["DELETE"])
 @auth.api_auth(*VUE)
 def api_supprimer(club_id):

@@ -15,7 +15,10 @@ import os
 import re
 import unicodedata
 
-COLONNES = ("Club", "Correspondant", "Mail", "Mail secondaire")
+COLONNES = ("Club", "Correspondant", "Mail", "Mail secondaire", "Armes")
+ARMES = (("fleuret", "Fleuret"), ("epee", "Épée"), ("sabre", "Sabre"), ("sabre_laser", "Sabre laser"))
+_ARME_PAR_LIB = {"fleuret": "fleuret", "epee": "epee", "sabre": "sabre",
+                 "sabre laser": "sabre_laser", "sabre_laser": "sabre_laser", "laser": "sabre_laser"}
 CHAMPS = ("correspondant", "email", "email2")
 
 _EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
@@ -28,6 +31,7 @@ _ENTETES = {
     "mail principal": "email",
     "mail secondaire": "email2", "email secondaire": "email2", "mail 2": "email2",
     "email2": "email2", "e mail secondaire": "email2",
+    "armes": "armes", "arme": "armes",
 }
 
 
@@ -67,8 +71,33 @@ def lister(conn):
     rows = conn.execute(
         "SELECT id, nom, correspondant, email, email2 FROM club ORDER BY nom COLLATE NOCASE"
     ).fetchall()
-    return [{**dict(r), "a_renseigner": (r["email"] or "").strip().lower() in ("", ph)}
+    armes = {}
+    for r in conn.execute("SELECT club_id, arme FROM club_arme"):
+        armes.setdefault(r["club_id"], set()).add(r["arme"])
+    ordre = [a for a, _ in ARMES]
+    return [{**dict(r), "a_renseigner": (r["email"] or "").strip().lower() in ("", ph),
+             "armes": [a for a in ordre if a in armes.get(r["id"], ())]}
             for r in rows]
+
+
+def lire_armes(texte):
+    """« Fleuret, Épée » → ['fleuret', 'epee'] ; libellés inconnus ignorés."""
+    out = []
+    for morceau in re.split(r"[,;/]+", str(texte or "")):
+        a = _ARME_PAR_LIB.get(cle(morceau))
+        if a and a not in out:
+            out.append(a)
+    return out
+
+
+def definir_armes(conn, club_id, armes, commit=True):
+    valides = {a for a, _ in ARMES}
+    conn.execute("DELETE FROM club_arme WHERE club_id=?", (club_id,))
+    for a in armes:
+        if a in valides:
+            conn.execute("INSERT OR IGNORE INTO club_arme(club_id, arme) VALUES (?,?)", (club_id, a))
+    if commit:
+        conn.commit()
 
 
 def verifier(nom, email, email2):
@@ -161,12 +190,14 @@ def exporter_xlsx(conn):
     ws = wb.active
     ws.title = "Clubs"
     ws.append(list(COLONNES) + ["À renseigner"])
+    lib = dict(ARMES)
     for c in ws[1]:
         c.font = Font(bold=True)
     for c in lister(conn):
         ws.append([c["nom"], c["correspondant"] or "", c["email"] or "", c["email2"] or "",
+                   ", ".join(lib[a] for a in c["armes"]),
                    "oui (adresse provisoire)" if c["a_renseigner"] else ""])
-    for col, larg in zip("ABCDE", (42, 28, 36, 36, 24)):
+    for col, larg in zip("ABCDEF", (42, 28, 36, 36, 28, 24)):
         ws.column_dimensions[col].width = larg
     ws.freeze_panes = "A2"
     buf = io.BytesIO()
@@ -224,7 +255,9 @@ def lire_fichier(contenu, nom_fichier):
         lignes.append({"ligne": k, "nom": val.get("nom", ""),
                        "correspondant": val.get("correspondant", ""),
                        "email": val.get("email", "").lower(),
-                       "email2": val.get("email2", "").lower()})
+                       "email2": val.get("email2", "").lower(),
+                       # None = pas de colonne Armes ou cellule vide : armes inchangées
+                       "armes": lire_armes(val["armes"]) if val.get("armes") else None})
     return lignes, []
 
 
@@ -244,13 +277,19 @@ def apercu(conn, lignes):
         actuel = base.get(k)
         if actuel is None:
             ajouts.append({"club": l["nom"], "correspondant": l["correspondant"],
-                           "email": l["email"], "email2": l["email2"]})
+                           "email": l["email"], "email2": l["email2"],
+                           "armes": l.get("armes") or []})
             continue
         changements = {}
         for ch in CHAMPS:
             avant, apres = (actuel[ch] or "").strip(), l[ch]
             if (avant.lower() if "email" in ch else avant) != (apres.lower() if "email" in ch else apres):
                 changements[ch] = {"avant": avant, "apres": apres}
+        if l.get("armes") is not None and l["armes"] != actuel["armes"]:
+            lib = dict(ARMES)
+            changements["armes"] = {"avant": ", ".join(lib[a] for a in actuel["armes"]),
+                                    "apres": ", ".join(lib[a] for a in l["armes"])}
+            changements["armes"]["_liste"] = l["armes"]
         if changements:
             modifs.append({"id": actuel["id"], "club": actuel["nom"], "changements": changements})
         else:
@@ -264,12 +303,18 @@ def appliquer(conn, lignes):
     """Applique l'import (ajouts + modifications). Les lignes en erreur sont ignorées."""
     ap = apercu(conn, lignes)
     for a in ap["ajouts"]:
-        conn.execute("INSERT INTO club(nom, correspondant, email, email2) VALUES (?,?,?,?)",
-                     (a["club"], a["correspondant"] or None, a["email"], a["email2"] or None))
+        cid = conn.execute("INSERT INTO club(nom, correspondant, email, email2) VALUES (?,?,?,?)",
+                           (a["club"], a["correspondant"] or None, a["email"],
+                            a["email2"] or None)).lastrowid
+        definir_armes(conn, cid, a["armes"], commit=False)
     for m in ap["modifications"]:
+        ch_armes = m["changements"].pop("armes", None)
+        if ch_armes is not None:
+            definir_armes(conn, m["id"], ch_armes["_liste"], commit=False)
         sets = {ch: v["apres"] or None for ch, v in m["changements"].items()}
-        conn.execute(
-            "UPDATE club SET " + ", ".join(f"{ch}=?" for ch in sets) + " WHERE id=?",
-            (*sets.values(), m["id"]))
+        if sets:
+            conn.execute(
+                "UPDATE club SET " + ", ".join(f"{ch}=?" for ch in sets) + " WHERE id=?",
+                (*sets.values(), m["id"]))
     conn.commit()
     return ap
