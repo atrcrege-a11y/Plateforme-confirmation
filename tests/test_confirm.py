@@ -201,3 +201,9 @@ def test_statut_des_autres_clubs_et_seuils(client):
     assert "taille_veste" not in autre or not autre.get("taille_veste")
     arb = data["arbitrage"]
     assert "seuil1" in arb and "seuil2" in arb
+
+
+def test_club_envoi_vide_refuse(client):
+    r = client.post("/api/confirm/tok-chalons", json={"participations": []})
+    assert r.status_code == 400
+    assert client.get("/api/c/tok-chalons").get_json()["statut"] == "en_attente"

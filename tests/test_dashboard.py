@@ -188,3 +188,21 @@ def test_correction_sans_reponse(client):
     tireurs, _ = dash.participations_export(conn, 1)
     conn.close()
     assert len(tireurs) == len(ids) and sum(t["present"] is None for t in tireurs) == len(ids) - 1
+
+
+def test_correction_tout_sans_reponse_repasse_en_attente(client):
+    # Clément 2026-12-18 : tous les tireurs « Sans réponse » → statut en attente
+    data = client.get("/api/dashboard").get_json()
+    comp1 = next(c for c in data["competitions"] if c["id"] == 1)
+    club = next(k for k in comp1["clubs"] if len(k["attendus"]) >= 2)
+    cid = club["confirmation_id"]
+    qid = club["attendus"][0]["qualifie_id"]
+    client.post(f"/api/dashboard/corriger/{cid}", json={"participations": [
+        {"qualifie_id": qid, "present": False}]})
+    r = client.post(f"/api/dashboard/corriger/{cid}", json={"participations": []})
+    assert r.status_code == 200 and r.get_json()["statut"] == "en_attente"
+    data2 = client.get("/api/dashboard").get_json()
+    clubb = next(k for k in next(c for c in data2["competitions"] if c["id"] == 1)["clubs"]
+                 if k["confirmation_id"] == cid)
+    assert clubb["statut"] == "en_attente"
+    assert not any(a["saisi"] for a in clubb["attendus"])
