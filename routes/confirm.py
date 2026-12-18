@@ -48,6 +48,16 @@ def lire_confirmation(token):
                 (conf["id"],),
             ).fetchall()
         }
+        # Réponses des autres clubs (statut seul, choix Clément 2026-12-18)
+        autres = {
+            r["qualifie_id"]: r["present"]
+            for r in conn.execute(
+                "SELECT pt.qualifie_id, pt.present FROM participation_tireur pt "
+                "JOIN confirmation cf ON cf.id = pt.confirmation_id "
+                "WHERE cf.competition_id = ? AND cf.id <> ?",
+                (conf["competition_id"], conf["id"]),
+            ).fetchall()
+        }
         arbitres = [dict(r) for r in conn.execute(
             "SELECT nom, prenom, club, niveau FROM arbitre WHERE confirmation_id = ?",
             (conf["id"],),
@@ -67,6 +77,7 @@ def lire_confirmation(token):
                 "arbitres_requis": bool(comp["arbitres_requis"]),
                 "type_arbitrage": comp["type_arbitrage"],
                 "source": comp["source_arbitres"],
+                "seuil1": comp["seuil1"], "seuil2": comp["seuil2"],
                 "arbitres_requis_nombre": calculer_arbitres_requis(
                     mine_count, comp["type_arbitrage"], comp["seuil1"], comp["seuil2"]),
             },
@@ -76,6 +87,8 @@ def lire_confirmation(token):
                 "rang_label": q["rang_label"], "genre": q["genre"], "club": q["club_nom"],
                 "mine": q["club_id"] == conf["club_id"],
                 "saisie": partic.get(q["id"]),
+                "statut_autre": (None if q["club_id"] == conf["club_id"]
+                                 else {1: "confirme", 0: "desiste"}.get(autres.get(q["id"]), "sans_reponse")),
             } for q in qualifies],
             "arbitres": arbitres,
         })
@@ -172,8 +185,10 @@ def enregistrer_confirmation(token):
         notif = notifier_confirmation(comp["nom"], club["nom"], tireurs_detail,
                                       arbitres_detail, modification=est_modification)
         # Accusé détaillé au club (best-effort, n'altère pas la confirmation)
+        from rappels import base_url
         accuse = notifier_accuse_club(comp["nom"], club["nom"], club["email"],
                                       tireurs_detail, arbitres_detail,
+                                      lien=f"{base_url()}/c/{token}",
                                       modification=est_modification)
 
         return jsonify({

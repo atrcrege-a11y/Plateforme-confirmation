@@ -182,3 +182,22 @@ def test_modification_relance_un_mail(client):
     assert r1.get_json()["modification"] is False   # 1re fois = confirmation
     r2 = client.post("/api/confirm/tok-chalons", json=body)
     assert r2.get_json()["modification"] is True     # 2e fois = modification
+
+
+def test_statut_des_autres_clubs_et_seuils(client):
+    # Romarimontain confirme HOPFNER → Châlons voit « confirme » (statut seul)
+    rom = client.get("/api/c/tok-romari").get_json()
+    hop = next(q for q in rom["qualifies"] if q["mine"] and q["nom"] == "HOPFNER")
+    r = client.post("/api/confirm/tok-romari", json={
+        "confirme_par_email": "r@x.fr",
+        "participations": [{"qualifie_id": hop["id"], "present": True, "taille_veste": "M"}]})
+    assert r.status_code == 201, r.get_json()
+    data = client.get("/api/c/tok-chalons").get_json()
+    st = {q["nom"]: q["statut_autre"] for q in data["qualifies"]}
+    assert st["HOPFNER"] == "confirme"
+    assert st["CLAUDE DESCHASEAUX"] == "sans_reponse"
+    assert st["JANER"] is None                      # son propre tireur
+    autre = next(q for q in data["qualifies"] if q["nom"] == "HOPFNER")
+    assert "taille_veste" not in autre or not autre.get("taille_veste")
+    arb = data["arbitrage"]
+    assert "seuil1" in arb and "seuil2" in arb

@@ -39,7 +39,31 @@
   const TOKEN = "{{ token }}";
   let DATA = null, CHAMPS = [];
 
-  function cols(n){ return "56px 1fr 96px" + " 120px".repeat(n); }
+  // Colonne Participation assez large pour « Sans réponse », même avec un zoom élevé
+  function cols(n){ return "56px minmax(0,1fr) minmax(150px,max-content)" + " minmax(110px,max-content)".repeat(n); }
+  const STATUT_AUTRE = {confirme: ["Confirmé", "ok"], desiste: ["Désisté", "ko"], sans_reponse: ["Sans réponse", "warn"]};
+  // Miroir de arbitrage.py : STANDARD seuils (plafond 2), MASTER 1 dès 1 tireur, NONE 0.
+  function arbitresRequis(n){
+    const a = DATA.arbitrage, t = a.type_arbitrage || "none";
+    if(!a.arbitres_requis || t === "none" || n <= 0) return 0;
+    if(t === "master") return 1;
+    if(t === "standard") return n < (a.seuil1 ?? 4) ? 0 : (n < (a.seuil2 ?? 9) ? 1 : 2);
+    return 0;
+  }
+  function nbConfirmes(){ return [...document.querySelectorAll(".qp")].filter(s => s.value === "oui").length; }
+  function majArbitres(){
+    const n = arbitresRequis(nbConfirmes());
+    const card = document.getElementById("arbitrageCard"), box = document.getElementById("arbitres");
+    if(n > 0){
+      const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : DATA.arbitres;
+      card.style.display = "block";
+      document.getElementById("arbReq").textContent = `(${n} requis · ${DATA.arbitrage.type_arbitrage}, selon les tireurs confirmés)`;
+      if(box.querySelectorAll("fieldset.arbitre-box").length !== n) Arbitres.render(box, n, deja);
+    } else {
+      card.style.display = "none"; box.innerHTML = "";
+    }
+    return n;
+  }
   function opt(v, sel){ return `<option value="${v}" ${v===sel?"selected":""}>${v}</option>`; }
   // Date ISO -> français JJ/MM/AAAA (+ HH:MM si présent) ; inchangé sinon
   function dateFR(s){ const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(s||""); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]?" "+m[4]:""}` : (s||""); }
@@ -106,14 +130,7 @@
       renderGroupes(box, DATA.qualifies, groupKey);
     }
 
-    const arb = DATA.arbitrage;
-    if(arb.arbitres_requis && arb.arbitres_requis_nombre > 0){
-      document.getElementById("arbitrageCard").style.display = "block";
-      document.getElementById("arbReq").textContent = `(${arb.arbitres_requis_nombre} requis · ${arb.type_arbitrage})`;
-      Arbitres.render(document.getElementById("arbitres"), arb.arbitres_requis_nombre, DATA.arbitres);
-    } else {
-      document.getElementById("arbitrageCard").style.display = "none";
-    }
+    majArbitres();
   }
 
   function renderGroupes(box, liste, groupKey){
@@ -129,7 +146,7 @@
         // Choix : oui (Confirmé) / non (Désisté) / attente (Sans réponse = aucune saisie).
         // 1re confirmation : Confirmé par défaut ; ensuite, un tireur non saisi reste Sans réponse.
         const choix = saisie.present != null ? (saisie.present ? "oui" : "non")
-                    : (DATA.statut === "confirmee" ? "attente" : (q.mine ? "oui" : "attente"));
+                    : "attente";  // Sans réponse par défaut (Clément, 2026-12-18)
         const present = choix === "oui";
         const row = document.createElement("div");
         row.className = "trow" + (q.mine ? " mine" : " locked");
@@ -149,7 +166,9 @@
           row.innerHTML =
             `<span class="mut">${q.rang_label || (q.rang ?? "")}</span>`+
             `<div>${q.prenom} ${q.nom}<br><span class="mut">${q.club || ""}</span></div>`+
-            `<span class="mut">verrouillé</span>` + CHAMPS.map(() => '<span class="mut">—</span>').join("");
+            (() => { const [lib, cls] = STATUT_AUTRE[q.statut_autre] || STATUT_AUTRE.sans_reponse;
+                     return `<span><span class="badge ${cls}">${lib}</span></span>`; })() +
+            CHAMPS.map(() => '<span class="mut">—</span>').join("");
         }
         box.appendChild(row);
       });
@@ -159,6 +178,7 @@
   function syncRow(id){
     const present = document.querySelector(`.qp[data-id="${id}"]`).value === "oui";
     document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => s.disabled = !present);
+    majArbitres();
   }
 
   async function confirmer(){
@@ -172,15 +192,18 @@
       document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => { p[s.dataset.champ] = present ? s.value : null; });
       parts.push(p);
     });
+    if(!parts.length){
+      err.style.display="block"; err.textContent = "Choisis « Confirmé » ou « Désisté » pour au moins un de tes tireurs."; return;
+    }
     const requis = CHAMPS.filter(ch => ch.required).map(ch => ch.key);
     if(parts.some(p => p.present && requis.some(k => !p[k]))){
       err.style.display="block"; err.textContent = "Complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur confirmé."; return;
     }
-    const arb = DATA.arbitrage;
     let arbitres = [];
-    if(arb.arbitres_requis && arb.arbitres_requis_nombre > 0){
+    const nArb = majArbitres();
+    if(nArb > 0){
       arbitres = Arbitres.collect(document.getElementById("arbitres"));
-      const v = Arbitres.valider(arbitres, arb.arbitres_requis_nombre);
+      const v = Arbitres.valider(arbitres, nArb);
       if(!v.ok){ err.style.display="block"; err.textContent = v.errors.join("  "); return; }
     }
     const r = await fetch(`/api/confirm/${TOKEN}`, {
