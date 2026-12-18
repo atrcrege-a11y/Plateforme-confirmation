@@ -188,3 +188,36 @@ def test_api_dashboard_filtre_saison(env):
     assert len(d["competitions"]) == 5
     assert len(c.get("/api/dashboard?saison=2025-2026").get_json()["competitions"]) == 5
     assert c.get("/api/dashboard?saison=2030-2031").get_json()["competitions"] == []
+
+
+@pytest.mark.parametrize("texte,attendu", [
+    ("2026-06-14", datetime.date(2026, 6, 14)),
+    ("14/06/2026", datetime.date(2026, 6, 14)),
+    ("7/6/26", datetime.date(2026, 6, 7)),
+    ("samedi 12 décembre 2026", datetime.date(2026, 12, 12)),
+    ("vendredi 23 mai 2025", datetime.date(2025, 5, 23)),
+    ("1er mars 2027", datetime.date(2027, 3, 1)),
+    ("3 juillet 2026", datetime.date(2026, 7, 3)),
+    ("3 juil. 2026", datetime.date(2026, 7, 3)),
+    ("13 et 14 juin 2026", datetime.date(2026, 6, 13)),
+    ("13-14/06/2026", datetime.date(2026, 6, 13)),
+    ("", None), ("à définir", None), ("31/02/2026", None),
+])
+def test_parse_date_formats_selecge(texte, attendu):
+    assert archives.parse_date(texte) == attendu
+
+
+def test_saison_avec_date_francaise():
+    # Bug 2026-12-18 : les dates SelecGE (texte libre) tombaient en « sans date ».
+    assert archives.saison_de("samedi 12 décembre 2026") == "2026-2027"
+    assert archives.saison_de(None, "vendredi 27 novembre 2026") == "2026-2027"
+
+
+def test_rappel_avec_date_limite_francaise(env):
+    conn = get_connection(env)
+    conn.execute("UPDATE competition SET date_limite='vendredi 8 janvier 2027' WHERE id=1")
+    conn.commit()
+    cibles = rappels.clubs_a_relancer(conn, datetime.date(2027, 1, 1))  # J-7
+    assert {c["club_nom"] for c in cibles if c["competition_nom"].startswith("Fête")} == {
+        "C.E. de Châlons en Champagne", "CE. Romarimontain"}
+    conn.close()

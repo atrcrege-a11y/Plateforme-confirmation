@@ -6,6 +6,8 @@ définitive, par saison, admin seulement, après export Excel de la saison).
 """
 import datetime
 import io
+import re
+import unicodedata
 
 SANS_DATE = "sans date"
 
@@ -14,11 +16,55 @@ def _now():
     return datetime.datetime.now().isoformat(timespec="seconds")
 
 
-def _parse(s):
+_MOIS = {
+    "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+    "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11,
+    "decembre": 12,
+}
+
+
+def _sans_accents(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s)
+                   if unicodedata.category(c) != "Mn")
+
+
+def parse_date(s):
+    """Date saisie dans SelecGE (texte libre) -> datetime.date, ou None.
+
+    Formats acceptés : 2026-06-14, 14/06/2026, 14-06-2026, 14.06.26,
+    « samedi 14 juin 2026 », « 1er mars 2027 ». Pour une plage
+    (« 13 et 14 juin 2026 », « 13-14/06/2026 »), on garde le premier jour.
+    """
+    s = (s or "").strip()
+    if not s:
+        return None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        y, mo, d = map(int, m.groups())
+    else:
+        m = re.search(r"(\d{1,2})(?:\s*(?:-|au|et|&)\s*\d{1,2})?[/.-](\d{1,2})[/.-](\d{2,4})", s)
+        if m:
+            d, mo, y = map(int, m.groups())
+        else:
+            t = _sans_accents(s.lower())
+            m = re.search(r"(\d{1,2})(?:er)?(?:\s*(?:-|au|et|&)\s*\d{1,2}(?:er)?)?\s+([a-z]+)\.?\s+(\d{2,4})", t)
+            if not m:
+                return None
+            tok = m.group(2)  # mois complet ou abrégé (« juil », « fevr »)
+            mo = _MOIS.get(tok) or next(
+                (n for nom, n in _MOIS.items() if len(tok) >= 3 and nom.startswith(tok)), None)
+            if mo is None:
+                return None
+            d, y = int(m.group(1)), int(m.group(3))
+    if y < 100:
+        y += 2000
     try:
-        return datetime.date.fromisoformat((s or "").strip()[:10])
+        return datetime.date(y, mo, d)
     except ValueError:
         return None
+
+
+_parse = parse_date
 
 
 def date_reference(date, date_limite):
