@@ -169,3 +169,22 @@ def test_reimport_desarchive(env):
     conn.commit()
     assert conn.execute("SELECT archivee FROM competition WHERE id=1").fetchone()[0] == 0
     conn.close()
+
+
+def test_saisons_disponibles_courante_et_suivante(env):
+    conn = get_connection(env)
+    s = archives.saisons_disponibles(conn, today=datetime.date(2026, 12, 18))
+    assert [x["saison"] for x in s] == ["2027-2028", "2026-2027", "2025-2026"]
+    assert [x["competitions"] for x in s] == [0, 0, 5]
+    assert [x["saison"] for x in s if x["courante"]] == ["2026-2027"]
+    assert archives.saison_courante(datetime.date(2027, 9, 1)) == "2027-2028"
+    conn.close()
+
+
+def test_api_dashboard_filtre_saison(env):
+    c = _client("sec@x.fr", "pw-sec")
+    d = c.get("/api/dashboard").get_json()
+    assert d["saison_courante"] == archives.saison_courante()
+    assert len(d["competitions"]) == 5
+    assert len(c.get("/api/dashboard?saison=2025-2026").get_json()["competitions"]) == 5
+    assert c.get("/api/dashboard?saison=2030-2031").get_json()["competitions"] == []

@@ -35,6 +35,34 @@ def saison_de(date, date_limite=None):
     return f"{debut}-{debut + 1}"
 
 
+def saison_courante(today=None):
+    today = today or datetime.date.today()
+    return saison_de(today.isoformat())
+
+
+def saison_suivante(saison):
+    debut = int(saison.split("-")[0]) + 1
+    return f"{debut}-{debut + 1}"
+
+
+def saisons_disponibles(conn, archivees=False, today=None):
+    """Saisons proposées au sélecteur, la plus récente d'abord, avec leur nombre
+    de compétitions (actives ou archivées selon la vue). La saison en cours et
+    la suivante sont toujours proposées, même vides."""
+    courante = saison_courante(today)
+    compte = {courante: 0, saison_suivante(courante): 0}
+    for r in conn.execute(
+            "SELECT date, date_limite FROM competition WHERE archivee=?",
+            (1 if archivees else 0,)).fetchall():
+        s = saison_de(r["date"], r["date_limite"])
+        compte[s] = compte.get(s, 0) + 1
+    datees = sorted((s for s in compte if s != SANS_DATE), reverse=True)
+    if SANS_DATE in compte:
+        datees.append(SANS_DATE)
+    return [{"saison": s, "competitions": compte[s], "courante": s == courante}
+            for s in datees]
+
+
 def archiver(conn, comp_id):
     cur = conn.execute(
         "UPDATE competition SET archivee=1, date_archivage=? WHERE id=? AND archivee=0",

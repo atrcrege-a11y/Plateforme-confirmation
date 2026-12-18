@@ -32,7 +32,12 @@ def api_dashboard():
     conn = get_connection()
     try:
         archivees = request.args.get("archivees") == "1"
-        return jsonify({"competitions": dash.agreger(conn, archivees=archivees)})
+        saison = request.args.get("saison") or None  # absent = toutes
+        return jsonify({
+            "competitions": dash.agreger(conn, archivees=archivees, saison=saison),
+            "saison_courante": archives.saison_courante(),
+            "saisons": archives.saisons_disponibles(conn, archivees=archivees),
+        })
     finally:
         conn.close()
 
