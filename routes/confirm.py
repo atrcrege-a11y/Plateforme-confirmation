@@ -112,6 +112,8 @@ def enregistrer_confirmation(token):
         comp = _row(conn, "SELECT categorie, nom, archivee FROM competition WHERE id = ?", (comp_id,))
         if comp["archivee"]:
             abort(409, description="Compétition archivée : confirmation close")
+        if not participations:
+            abort(400, description="Choisis « Confirmé » ou « Désisté » pour au moins un tireur.")
         club = _row(conn, "SELECT nom, email FROM club WHERE id = ?", (club_id,))
 
         ids = [p.get("qualifie_id") for p in participations]

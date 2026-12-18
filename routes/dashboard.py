@@ -132,15 +132,17 @@ def corriger_confirmation(confirmation_id):
                 " VALUES (?,?,?,?,?)",
                 (confirmation_id, a.get("nom"), a.get("prenom"), a.get("club"), a.get("niveau")),
             )
+        # Tous les tireurs en « Sans réponse » → la confirmation repasse en attente (Clément, 2026-12-18)
+        statut = "confirmee" if participations else "en_attente"
         conn.execute(
-            "UPDATE confirmation SET statut='confirmee', corrige_par=?, date_correction=?"
+            "UPDATE confirmation SET statut=?, corrige_par=?, date_correction=?"
             " WHERE id=?",
-            (user["email"], datetime.datetime.now().isoformat(timespec="seconds"),
+            (statut, user["email"], datetime.datetime.now().isoformat(timespec="seconds"),
              confirmation_id),
         )
         conn.commit()
         return jsonify({
-            "statut": "confirmee",
+            "statut": statut,
             "corrige_par": user["email"],
             "tireurs_enregistres": len(participations),
             "arbitres_enregistres": len(arbitres),
