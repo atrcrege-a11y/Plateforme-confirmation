@@ -166,3 +166,25 @@ def test_suivi_expose_genre_et_rang_label(client):
     q1 = next(a for a in att if a["qualifie_id"] == 1)
     assert q1["genre"] == "D" and q1["rang_label"] == "CL GE 3"
     assert all("genre" in a and "rang_label" in a for a in att)
+
+
+def test_correction_sans_reponse(client):
+    """Clément 2026-12-18 : remettre un tireur en « Sans réponse » (aucune saisie)."""
+    data = client.get("/api/dashboard").get_json()
+    comp1 = next(c for c in data["competitions"] if c["id"] == 1)
+    club = comp1["clubs"][0]
+    ids = [a["qualifie_id"] for a in club["attendus"]]
+    # 1er tireur confirmé, les autres non envoyés = Sans réponse
+    client.post(f"/api/dashboard/corriger/{club['confirmation_id']}",
+                json={"participations": [{"qualifie_id": ids[0], "present": True,
+                                          "taille_veste": "M"}], "arbitres": []})
+    data = client.get("/api/dashboard").get_json()
+    att = next(c for c in data["competitions"] if c["id"] == 1)["clubs"][0]["attendus"]
+    assert att[0]["saisi"] and att[0]["present"] == 1
+    assert all(not a["saisi"] for a in att[1:])
+    import dashboard as dash
+    from db import get_connection
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    tireurs, _ = dash.participations_export(conn, 1)
+    conn.close()
+    assert len(tireurs) == len(ids) and sum(t["present"] is None for t in tireurs) == len(ids) - 1

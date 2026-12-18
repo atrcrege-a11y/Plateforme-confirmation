@@ -100,7 +100,9 @@
     if(!roster.length){ cell.innerHTML = '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>'; return; }
     const champTh = champ ? `<th>${esc(champ.label)}</th>` : '';
     const body = roster.map(t => {
-      const pres = `<select class="corr-pres" data-qid="${t.qualifie_id}"><option value="oui"${t.present ? ' selected':''}>Confirmé</option><option value="non"${t.present ? '':' selected'}>Désisté</option></select>`;
+      const choix = !t.saisi ? 'attente' : (t.present ? 'oui' : 'non');
+      const sel = v => choix === v ? ' selected' : '';
+      const pres = `<select class="corr-pres" data-qid="${t.qualifie_id}"><option value="oui"${sel('oui')}>Confirmé</option><option value="non"${sel('non')}>Désisté</option><option value="attente"${sel('attente')}>Sans réponse</option></select>`;
       let champTd = '';
       if(champ){
         const cur = t[champ.key] || '';
@@ -119,7 +121,8 @@
     const champ = champFor(CATS[confId]);
     const champByQid = {};
     cell.querySelectorAll('.corr-champ').forEach(sel => { champByQid[sel.dataset.qid] = sel.value; });
-    const participations = [...cell.querySelectorAll('.corr-pres')].map(sel => {
+    // Sans réponse : tireur non envoyé, donc aucune saisie enregistrée
+    const participations = [...cell.querySelectorAll('.corr-pres')].filter(sel => sel.value !== 'attente').map(sel => {
       const p = {qualifie_id: +sel.dataset.qid, present: sel.value === 'oui'};
       if(champ) p[champ.key] = champByQid[sel.dataset.qid] || null;
       return p;

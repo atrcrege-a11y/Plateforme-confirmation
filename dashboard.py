@@ -122,12 +122,13 @@ def agreger(conn, archivees=False, saison=None):
 
 def participations_export(conn, competition_id):
     tireurs = conn.execute(
+        # Tous les qualifiés des clubs ayant confirmé, y compris « Sans réponse »
         "SELECT cl.nom AS club, q.equipe, q.section, q.nom, q.prenom, "
         "       pt.present, pt.taille_veste, pt.categorie_age "
-        "FROM participation_tireur pt "
-        "JOIN confirmation cf ON cf.id = pt.confirmation_id "
+        "FROM qualifie q "
+        "JOIN confirmation cf ON cf.competition_id = q.competition_id AND cf.club_id = q.club_id "
         "JOIN club cl ON cl.id = cf.club_id "
-        "LEFT JOIN qualifie q ON q.id = pt.qualifie_id "
+        "LEFT JOIN participation_tireur pt ON pt.qualifie_id = q.id AND pt.confirmation_id = cf.id "
         "WHERE cf.competition_id = ? AND cf.statut = 'confirmee' "
         "ORDER BY cl.nom, q.equipe, q.rang",
         (competition_id,),
@@ -159,7 +160,7 @@ def construire_xlsx(comp_nom, tireurs, arbitres):
     for t in tireurs:
         ws.append([
             t["club"], t["equipe"], t["section"], t["nom"], t["prenom"],
-            "Confirmé" if t["present"] else "Désisté",
+            "Sans réponse" if t["present"] is None else ("Confirmé" if t["present"] else "Désisté"),
             t["taille_veste"] or "", t["categorie_age"] or "",
         ])
     wa = wb.create_sheet("Arbitres")

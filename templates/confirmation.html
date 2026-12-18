@@ -126,7 +126,11 @@
       box.appendChild(h);
       groups[g].forEach(q => {
         const saisie = q.saisie || {};
-        const present = saisie.present != null ? !!saisie.present : q.mine;
+        // Choix : oui (Confirmé) / non (Désisté) / attente (Sans réponse = aucune saisie).
+        // 1re confirmation : Confirmé par défaut ; ensuite, un tireur non saisi reste Sans réponse.
+        const choix = saisie.present != null ? (saisie.present ? "oui" : "non")
+                    : (DATA.statut === "confirmee" ? "attente" : (q.mine ? "oui" : "attente"));
+        const present = choix === "oui";
         const row = document.createElement("div");
         row.className = "trow" + (q.mine ? " mine" : " locked");
         row.style.gridTemplateColumns = cols(CHAMPS.length);
@@ -134,7 +138,7 @@
           let html =
             `<span class="mut">${q.rang_label || (q.rang ?? "")}</span>`+
             `<div>${q.prenom} ${q.nom}<br><span class="mut">${q.club || ""}</span></div>`+
-            `<select data-id="${q.id}" class="qp" onchange="syncRow(${q.id})"><option value="oui" ${present?"selected":""}>Confirmé</option><option value="non" ${present?"":"selected"}>Désisté</option></select>`;
+            `<select data-id="${q.id}" class="qp" onchange="syncRow(${q.id})"><option value="oui" ${choix==="oui"?"selected":""}>Confirmé</option><option value="non" ${choix==="non"?"selected":""}>Désisté</option><option value="attente" ${choix==="attente"?"selected":""}>Sans réponse</option></select>`;
           CHAMPS.forEach(ch => {
             const cur = saisie[ch.key] || "";
             const opts = '<option value="">—</option>' + ch.options.map(o => opt(o, cur)).join("");
@@ -162,6 +166,7 @@
     const parts = [];
     document.querySelectorAll(".qp").forEach(sel => {
       const id = +sel.dataset.id;
+      if(sel.value === "attente") return;  // Sans réponse : rien d'enregistré pour ce tireur
       const present = sel.value === "oui";
       const p = { qualifie_id: id, present };
       document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => { p[s.dataset.champ] = present ? s.value : null; });
