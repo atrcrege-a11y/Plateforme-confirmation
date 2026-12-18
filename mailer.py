@@ -31,6 +31,21 @@ def _ligne_tireur(t):
     return f"- {base}"
 
 
+_GENRES = (("H", "Garçons"), ("D", "Filles"))
+
+
+def _blocs_genre(tireurs):
+    """[(titre, tireurs)] : Garçons puis Filles (choix Clément, 2026-12-18).
+    Sans genre connu : un seul bloc sans titre (rétro-compatible)."""
+    if not any(t.get("genre") in ("H", "D") for t in tireurs):
+        return [(None, list(tireurs))]
+    blocs = [(titre, [t for t in tireurs if t.get("genre") == g]) for g, titre in _GENRES]
+    autres = [t for t in tireurs if t.get("genre") not in ("H", "D")]
+    if autres:
+        blocs.append(("Autres", autres))
+    return [(titre, ts) for titre, ts in blocs if ts]
+
+
 def construire_message(competition_nom, club_nom, tireurs, arbitres, modification=False):
     presents = [t for t in tireurs if t.get("present")]
     absents = [t for t in tireurs if t.get("present") is not None and not t.get("present")]
@@ -93,29 +108,38 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
           f"font-weight:600;font-size:12px")
     TD = f"padding:6px 8px;border-top:1px solid {BORD};font-size:14px"
 
-    lignes = []
-    for t in tireurs:
-        nom = f"{_esc(t.get('nom', ''))} {_esc(t.get('prenom', ''))}".strip()
-        sec = _esc(t.get("equipe") or t.get("section") or "—")
-        if t.get("present") is None:
-            pres = _badge("Sans réponse", WARN_BG, WARN)
-        else:
-            pres = (_badge("Confirmé", OK_BG, OK) if t.get("present")
-                    else _badge("Désisté", KO_BG, KO))
-        veste = _esc(t.get("taille_veste") or "—")
-        lignes.append(
-            f'<tr><td style="{TD}">{nom}</td>'
-            f'<td style="{TD};color:{MUT}">{sec}</td>'
-            f'<td style="{TD}">{pres}</td>'
-            f'<td style="{TD}">{veste}</td></tr>')
+    def _table(ts):
+        lignes = []
+        for t in ts:
+            nom = f"{_esc(t.get('nom', ''))} {_esc(t.get('prenom', ''))}".strip()
+            sec = _esc(t.get("equipe") or t.get("section") or "—")
+            if t.get("present") is None:
+                pres = _badge("Sans réponse", WARN_BG, WARN)
+            else:
+                pres = (_badge("Confirmé", OK_BG, OK) if t.get("present")
+                        else _badge("Désisté", KO_BG, KO))
+            veste = _esc(t.get("taille_veste") or "—")
+            lignes.append(
+                f'<tr><td style="{TD}">{nom}</td>'
+                f'<td style="{TD};color:{MUT}">{sec}</td>'
+                f'<td style="{TD}">{pres}</td>'
+                f'<td style="{TD}">{veste}</td></tr>')
+        return (
+            f'<table style="width:100%;border-collapse:collapse;margin-top:6px;table-layout:fixed">'
+            f'<thead><tr><th style="{TH};width:34%">Tireur</th>'
+            f'<th style="{TH};width:30%">Équipe / section</th>'
+            f'<th style="{TH};width:22%">Participation</th>'
+            f'<th style="{TH};width:14%">Veste</th></tr></thead>'
+            f'<tbody>{"".join(lignes)}</tbody></table>')
 
-    table = (
-        f'<table style="width:100%;border-collapse:collapse;margin-top:10px">'
-        f'<thead><tr><th style="{TH}">Tireur</th>'
-        f'<th style="{TH}">Équipe / section</th>'
-        f'<th style="{TH}">Participation</th>'
-        f'<th style="{TH}">Veste</th></tr></thead>'
-        f'<tbody>{"".join(lignes)}</tbody></table>')
+    table = ""
+    for titre, ts in _blocs_genre(tireurs):
+        if titre:
+            nb_ok = sum(1 for t in ts if t.get("present"))
+            table += (f'<p style="margin:16px 0 0;font-weight:600;font-size:15px;color:{TXT}">'
+                      f'{titre} <span style="font-weight:400;color:{MUT};font-size:13px">'
+                      f'({nb_ok}/{len(ts)} confirmés)</span></p>')
+        table += _table(ts)
 
     arb = ""
     if arbitres:
@@ -184,9 +208,6 @@ def construire_rappel_html(club_nom, competition_nom, date_limite, jours_restant
 def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modification=False,
                            lien=None):
     """Accusé envoyé AU CLUB après validation/modification, avec le détail confirmé."""
-    presents = [t for t in tireurs if t.get("present")]
-    absents = [t for t in tireurs if t.get("present") is not None and not t.get("present")]
-    sans_rep = [t for t in tireurs if t.get("present") is None]
     if modification:
         sujet = f"[LREGE] Sélection mise à jour — {competition_nom}"
         phrase = f"Votre sélection pour « {competition_nom} » a bien été mise à jour. Merci !"
@@ -199,18 +220,23 @@ def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modific
         phrase,
         "",
         "Récapitulatif de ce que vous avez validé :",
-        "",
-        f"Confirmés ({len(presents)}) :",
     ]
-    lignes += [_ligne_tireur(t) for t in presents] or ["- (aucun)"]
-    if absents:
-        lignes += ["", f"Désistés ({len(absents)}) :"]
-        lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
-                   for a in absents]
-    if sans_rep:
-        lignes += ["", f"⚠ Sans réponse ({len(sans_rep)}), à confirmer ou désister avant la date limite :"]
-        lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
-                   for a in sans_rep]
+    for titre, ts in _blocs_genre(tireurs):
+        presents = [t for t in ts if t.get("present")]
+        absents = [t for t in ts if t.get("present") is not None and not t.get("present")]
+        sans_rep = [t for t in ts if t.get("present") is None]
+        if titre:
+            lignes += ["", f"===== {titre.upper()} ====="]
+        lignes += ["", f"Confirmés ({len(presents)}) :"]
+        lignes += [_ligne_tireur(t) for t in presents] or ["- (aucun)"]
+        if absents:
+            lignes += ["", f"Désistés ({len(absents)}) :"]
+            lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
+                       for a in absents]
+        if sans_rep:
+            lignes += ["", f"⚠ Sans réponse ({len(sans_rep)}), à confirmer ou désister avant la date limite :"]
+            lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
+                       for a in sans_rep]
     lignes += ["", f"Arbitres ({len(arbitres)}) :"]
     lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                f" ({a.get('club', '')}, {a.get('niveau', '')})"

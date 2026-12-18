@@ -170,11 +170,11 @@ def enregistrer_confirmation(token):
                 "nom": r["nom"], "prenom": r["prenom"],
                 "present": None if r["present"] is None else bool(r["present"]),
                 "taille_veste": r["taille_veste"], "categorie_age": r["categorie_age"],
-                "equipe": r["equipe"], "section": r["section"],
+                "equipe": r["equipe"], "section": r["section"], "genre": r["genre"],
             }
             for r in conn.execute(
                 # Tous les tireurs du club : sans ligne de participation = « Sans réponse »
-                "SELECT q.nom, q.prenom, q.equipe, q.section, pt.present, pt.taille_veste, pt.categorie_age "
+                "SELECT q.nom, q.prenom, q.equipe, q.section, q.genre, pt.present, pt.taille_veste, pt.categorie_age "
                 "FROM qualifie q "
                 "LEFT JOIN participation_tireur pt "
                 "  ON pt.qualifie_id = q.id AND pt.confirmation_id = ? "
