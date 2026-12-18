@@ -220,3 +220,19 @@ def test_recap_club_montre_les_sans_reponse():
     assert html.count(">Sans réponse<") == 1 and ">Désisté<" in html
     # aucun sans réponse : pas d'encadré
     assert "sans réponse</b>" not in mailer.construire_message_html("CDF", "CE X", tireurs[:2], [])
+
+
+def test_recap_garcons_et_filles_en_deux_blocs():
+    tireurs = [{"nom": "ANNE", "prenom": "Léa", "present": True, "genre": "D"},
+               {"nom": "BRUNO", "prenom": "Max", "present": None, "genre": "H"},
+               {"nom": "CLARA", "prenom": "Zoé", "present": False, "genre": "D"}]
+    html = mailer.construire_message_html("CDF", "CE X", tireurs, [])
+    g = html.index("Garçons")   # l'encadré « sans réponse » cite BRUNO plus haut
+    assert g < html.index("BRUNO", g) < html.index("Filles") < html.index("ANNE", g)
+    assert "(1/2 confirmés)" in html
+    _, corps = mailer.construire_accuse_club("CDF", "CE X", tireurs, [])
+    g, f = corps.index("GARÇONS"), corps.index("FILLES")
+    assert g < corps.index("Max BRUNO") < f < corps.index("Léa ANNE")
+    # sans genre : un seul bloc, pas de titre
+    sans = [{k: v for k, v in t.items() if k != "genre"} for t in tireurs]
+    assert "Garçons" not in mailer.construire_message_html("CDF", "CE X", sans, [])
