@@ -15,6 +15,8 @@
 <div class="wrap">
   <div class="card" id="toolbar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <b id="vueTitre">Compétitions en cours</b>
+    <label class="mut" for="saisonSel" style="margin-left:12px">Saison</label>
+    <select id="saisonSel" onchange="SAISON = this.value; charger()" style="font:inherit;font-size:13px;padding:6px 10px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info)"></select>
     <span style="margin-left:auto"></span>
     <button id="btnTerminees" onclick="archiverTerminees()" style="font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer">Archiver les compétitions terminées</button>
     <button id="btnVue" onclick="basculerVue()" style="font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer">Voir les archives</button>
@@ -35,6 +37,15 @@
   const ROSTERS = {}, CATS = {};
   const IS_ADMIN = {{ 'true' if user.role == 'admin' else 'false' }};
   let VUE_ARCHIVES = false;
+  let SAISON = null;  // null = saison en cours (au 1er chargement) ; '' = toutes
+
+  function remplirSaisons(saisons, courante){
+    if(SAISON === null) SAISON = courante;
+    const sel = document.getElementById('saisonSel');
+    const opts = saisons.map(s => `<option value="${esc(s.saison)}"${s.saison === SAISON ? ' selected' : ''}>${esc(s.saison)}${s.courante ? ' (en cours)' : ''} — ${s.competitions}</option>`);
+    opts.push(`<option value=""${SAISON === '' ? ' selected' : ''}>Toutes les saisons</option>`);
+    sel.innerHTML = opts.join('');
+  }
 
   function basculerVue(){
     VUE_ARCHIVES = !VUE_ARCHIVES;
@@ -161,8 +172,10 @@
     if(!r.ok){ document.getElementById("loading").textContent = "Accès refusé."; return; }
     document.getElementById("loading").style.display = "none";
     const data = await r.json();
+    remplirSaisons(data.saisons, data.saison_courante);
+    if(SAISON) data.competitions = data.competitions.filter(c => c.saison === SAISON);
     box.innerHTML = "";
-    if(!data.competitions.length){ box.innerHTML = `<div class="card mut">${VUE_ARCHIVES ? 'Aucune compétition archivée.' : 'Aucune compétition en cours.'}</div>`; return; }
+    if(!data.competitions.length){ box.innerHTML = `<div class="card mut">${VUE_ARCHIVES ? 'Aucune compétition archivée' : 'Aucune compétition en cours'}${SAISON ? ' pour la saison ' + esc(SAISON) : ''}.</div>`; return; }
     const tree = groupTree(data.competitions);
     Object.keys(tree).sort((a,b) => catRank(a) - catRank(b) || a.localeCompare(b)).forEach(cat => {
       const nComp = Object.values(tree[cat]).reduce((s,armeObj) =>
