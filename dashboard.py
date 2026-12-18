@@ -19,6 +19,7 @@ def agreger(conn, archivees=False, saison=None):
     saison='2026-2027' filtre sur une saison ; None = toutes.
     """
     from archives import saison_de
+    from champs import champs_tireur
     competitions = conn.execute(
         "SELECT id, nom, categorie, format, arme, genre, date, lieu, date_limite, "
         "       archivee, date_archivage "
@@ -111,6 +112,7 @@ def agreger(conn, archivees=False, saison=None):
             "date_limite": comp["date_limite"], "clubs_total": total,
             "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
             "saison": saison_de(comp["date"], comp["date_limite"]),
+            "champs": champs_tireur(comp["categorie"], comp["nom"]),
             "clubs_confirmes": n_confirmes, "clubs_en_attente": total - n_confirmes,
             "tireurs_presents": n_presents, "arbitres": n_arbitres, "clubs": clubs,
         })

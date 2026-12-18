@@ -141,3 +141,15 @@ def test_correction_exige_connexion(client):
     client.get("/logout")
     r = client.post("/api/dashboard/corriger/1", json={"participations": []})
     assert r.status_code == 401
+
+
+def test_correction_erreur_400_lisible(client):
+    """Bug 2026-12-18 : le dashboard affichait « Erreur : 400 » sans motif."""
+    data = client.get("/api/dashboard").get_json()
+    comp1 = next(c for c in data["competitions"] if c["id"] == 1)  # M15
+    club = comp1["clubs"][0]
+    qid = club["attendus"][0]["qualifie_id"]
+    r = client.post(f"/api/dashboard/corriger/{club['confirmation_id']}",
+                    json={"participations": [{"qualifie_id": qid, "present": True}], "arbitres": []})
+    assert r.status_code == 400
+    assert r.get_json()["error"] == "Veste manquante pour un tireur présent"

@@ -4,7 +4,8 @@ Auth par session (cookie). SECRET_KEY via env (obligatoire en prod).
 """
 import os
 
-from flask import Flask, jsonify, redirect, url_for
+from flask import Flask, jsonify, redirect, request, url_for
+from werkzeug.exceptions import HTTPException
 
 from routes.confirm import bp as bp_confirm
 from routes.dashboard import bp as bp_dashboard
@@ -29,6 +30,14 @@ def create_app():
     @app.route("/health")
     def health():
         return jsonify({"status": "ok", "service": "confirmation-lrege"})
+
+    @app.errorhandler(HTTPException)
+    def erreur_http(e):
+        """Erreurs des API en JSON {"error": message} : le front affiche le motif
+        (ex. « Champ 'taille_veste' manquant ») au lieu du seul code HTTP."""
+        if request.path.startswith("/api/"):
+            return jsonify({"error": e.description}), e.code
+        return e
 
     app.register_blueprint(bp_auth)
     app.register_blueprint(bp_confirm)

@@ -58,7 +58,7 @@ def lire_confirmation(token):
                 "id": comp["id"], "nom": comp["nom"], "categorie": comp["categorie"],
                 "format": comp["format"], "arme": comp["arme"], "genre": comp["genre"],
                 "date": comp["date"], "lieu": comp["lieu"], "date_limite": comp["date_limite"],
-                "champs": champs_tireur(comp["categorie"]),
+                "champs": champs_tireur(comp["categorie"], comp["nom"]),
             },
             "club": {"id": club["id"], "nom": club["nom"]},
             "statut": conf["statut"],
@@ -118,7 +118,7 @@ def enregistrer_confirmation(token):
         for a in arbitres:
             if a.get("niveau") not in NIVEAUX_ARBITRE:
                 abort(400, description=f"Niveau d'arbitre invalide : {a.get('niveau')!r}")
-        requis = [c["key"] for c in champs_tireur(comp["categorie"]) if c.get("required")]
+        requis = [c["key"] for c in champs_tireur(comp["categorie"], comp["nom"]) if c.get("required")]
         for p in participations:
             if p.get("present"):
                 for key in requis:

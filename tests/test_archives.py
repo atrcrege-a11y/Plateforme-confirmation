@@ -221,3 +221,25 @@ def test_rappel_avec_date_limite_francaise(env):
     assert {c["club_nom"] for c in cibles if c["competition_nom"].startswith("Fête")} == {
         "C.E. de Châlons en Champagne", "CE. Romarimontain"}
     conn.close()
+
+
+def test_veste_seulement_fete_des_jeunes():
+    """Règle Clément 2026-12-18 : veste uniquement pour la Fête des Jeunes."""
+    from champs import champs_tireur
+    assert champs_tireur("M15", "Fete des Jeunes - Epee") [0]["key"] == "taille_veste"
+    assert champs_tireur("M15", "Fête des jeunes — M15 équipes")[0]["key"] == "taille_veste"
+    assert champs_tireur("M15", "1/4 Finale M15 Sabre") == []
+    assert champs_tireur("M15", "Epreuve de zone") == []
+    assert champs_tireur("V1", "Coupe Vétérans")[0]["key"] == "categorie_age"
+
+
+def test_correction_quart_finale_sans_veste(env):
+    conn = get_connection(env)
+    conn.execute("UPDATE competition SET nom='1/4 Finale M15 Epee' WHERE id=1")
+    conn.commit()
+    conn.close()
+    adm = _client("admin@x.fr", "pw-admin")
+    qid = adm.get("/api/c/tok-chalons").get_json()["qualifies"][0]["id"]
+    r = adm.post("/api/dashboard/corriger/1",
+                 json={"participations": [{"qualifie_id": qid, "present": True}], "arbitres": []})
+    assert r.status_code == 200
