@@ -2,7 +2,7 @@
 import os
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 5  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 6  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -22,6 +22,14 @@ MIGRATIONS = {
     ],
     5: [
         "ALTER TABLE qualifie ADD COLUMN rang_label TEXT",
+    ],
+    6: [
+        "ALTER TABLE competition ADD COLUMN archivee INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE competition ADD COLUMN date_archivage TEXT",
+        "CREATE TABLE IF NOT EXISTS archive_saison ("
+        " saison TEXT PRIMARY KEY,"
+        " date_export TEXT, exporte_par TEXT,"
+        " date_purge TEXT, purge_par TEXT, nb_purgees INTEGER)",
     ],
 }
 

@@ -1,0 +1,171 @@
+"""Tests archivage / purge par saison."""
+import datetime
+import io
+import os
+import tempfile
+
+import pytest
+from openpyxl import load_workbook
+
+import migrate
+import seed_demo
+import auth
+import archives
+import rappels
+from db import get_connection
+import app as app_module
+
+
+@pytest.fixture()
+def env():
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    os.environ["PLATEFORME_DB"] = path
+    migrate.migrate(path)
+    conn = get_connection(path)
+    seed_demo.seed(conn)
+    auth.creer_utilisateur(conn, "admin@x.fr", "Admin", "pw-admin", "admin")
+    auth.creer_utilisateur(conn, "sec@x.fr", "Sec", "pw-sec", "secretariat")
+    conn.close()
+    app_module.app.config["TESTING"] = True
+    yield path
+    os.environ.pop("PLATEFORME_DB", None)
+    os.remove(path)
+
+
+def _client(email, mdp):
+    c = app_module.app.test_client()
+    c.post("/login", data={"email": email, "mdp": mdp})
+    return c
+
+
+def test_saison_de():
+    assert archives.saison_de("2026-06-14") == "2025-2026"
+    assert archives.saison_de("2026-09-01") == "2026-2027"
+    assert archives.saison_de(None, "2026-10-03") == "2026-2027"
+    assert archives.saison_de("", "") == archives.SANS_DATE
+
+
+def test_migration_v5_vers_v6(tmp_path):
+    db = str(tmp_path / "v5.db")
+    conn = get_connection(db)
+    with open(os.path.join(migrate.BASE_DIR, "schema.sql"), encoding="utf-8") as f:
+        sql = f.read()
+    # simule une base v5 : schéma sans les colonnes/tables v6
+    sql = sql.replace(",\n    -- archivage (v6) : masquée du dashboard, lien club en lecture seule\n"
+                      "    archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1\n"
+                      "    date_archivage  TEXT", "")
+    sql = sql.split("-- Suivi export / purge")[0] + "-- Qualifiés" + sql.split("-- Qualifiés", 1)[1]
+    conn.executescript(sql)
+    conn.execute("PRAGMA user_version = 5")
+    conn.commit()
+    conn.close()
+    assert migrate.migrate(db) == 6
+    conn = get_connection(db)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(competition)")]
+    assert "archivee" in cols and "date_archivage" in cols
+    conn.execute("SELECT * FROM archive_saison").fetchall()
+    conn.close()
+
+
+def test_archiver_masque_du_dashboard_et_restaurer(env):
+    c = _client("sec@x.fr", "pw-sec")
+    assert c.post("/api/dashboard/archiver/1").status_code == 200
+    actives = [x["id"] for x in c.get("/api/dashboard").get_json()["competitions"]]
+    arch = c.get("/api/dashboard?archivees=1").get_json()["competitions"]
+    assert 1 not in actives and [x["id"] for x in arch] == [1]
+    assert arch[0]["saison"] == "2025-2026" and arch[0]["archivee"] is True
+    assert c.post("/api/dashboard/archiver/1").status_code == 404  # déjà archivée
+    assert c.post("/api/dashboard/restaurer/1").status_code == 200
+    assert 1 in [x["id"] for x in c.get("/api/dashboard").get_json()["competitions"]]
+
+
+def test_archiver_terminees(env):
+    conn = get_connection(env)
+    conn.execute("UPDATE competition SET date='2099-01-01' WHERE id=2")
+    conn.commit()
+    ids = archives.archiver_terminees(conn, today=datetime.date(2026, 12, 18))
+    assert 1 in ids and 2 not in ids
+    conn.close()
+
+
+def test_lien_club_lecture_seule_si_archivee(env):
+    conn = get_connection(env)
+    archives.archiver(conn, 1)
+    conn.close()
+    c = app_module.app.test_client()
+    assert c.get("/api/c/tok-chalons").get_json()["archivee"] is True
+    r = c.post("/api/confirm/tok-chalons", json={"participations": [], "arbitres": []})
+    assert r.status_code == 409
+
+
+def test_correction_refusee_si_archivee(env):
+    conn = get_connection(env)
+    archives.archiver(conn, 1)
+    conn.close()
+    r = _client("admin@x.fr", "pw-admin").post("/api/dashboard/corriger/1", json={})
+    assert r.status_code == 409
+
+
+def test_pas_de_rappel_si_archivee(env):
+    conn = get_connection(env)
+    limite = datetime.date.fromisoformat(
+        conn.execute("SELECT date_limite FROM competition WHERE id=1").fetchone()[0])
+    jour = limite - datetime.timedelta(days=rappels.JOURS_RAPPEL[0])
+    avant = [r for r in rappels.clubs_a_relancer(conn, jour) if r["competition_nom"].startswith("Fête")]
+    archives.archiver(conn, 1)
+    apres = [r for r in rappels.clubs_a_relancer(conn, jour) if r["competition_nom"].startswith("Fête")]
+    assert avant and not apres
+    conn.close()
+
+
+def test_purge_exige_export_admin_et_confirmation(env):
+    sec, adm = _client("sec@x.fr", "pw-sec"), _client("admin@x.fr", "pw-admin")
+    sec.post("/api/dashboard/archiver/1")
+    body = {"saison": "2025-2026", "confirmation": "2025-2026"}
+    assert sec.post("/api/dashboard/purger", json=body).status_code == 403
+    assert adm.post("/api/dashboard/purger", json=body).status_code == 409  # pas d'export
+    s = adm.get("/api/dashboard/saisons").get_json()["saisons"]
+    assert s == [{"saison": "2025-2026", "competitions": 1, "date_export": None,
+                  "exporte_par": None, "purge_possible": False}]
+    r = sec.get("/api/dashboard/export-saison/2025-2026")
+    wb = load_workbook(io.BytesIO(r.data))
+    assert wb.sheetnames == ["Compétitions", "Tireurs", "Arbitres"]
+    assert wb["Tireurs"].max_row == 5  # entête + 4 qualifiés, confirmés ou non
+    assert adm.get("/api/dashboard/saisons").get_json()["saisons"][0]["purge_possible"]
+    assert adm.post("/api/dashboard/purger",
+                    json={"saison": "2025-2026", "confirmation": "x"}).status_code == 400
+    r = adm.post("/api/dashboard/purger", json=body)
+    assert r.status_code == 200 and r.get_json()["competitions_supprimees"] == 1
+    conn = get_connection(env)
+    assert conn.execute("SELECT COUNT(*) FROM competition WHERE id=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM qualifie WHERE competition_id=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM confirmation WHERE competition_id=1").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM club").fetchone()[0] == 2  # référentiel conservé
+    assert conn.execute("SELECT COUNT(*) FROM competition WHERE id=2").fetchone()[0] == 1  # active intacte
+    conn.close()
+
+
+def test_archivage_apres_export_invalide_la_purge(env):
+    conn = get_connection(env)
+    archives.archiver(conn, 1)
+    archives.export_saison(conn, "2025-2026", "a@x.fr")
+    conn.execute("UPDATE archive_saison SET date_export='2000-01-01T00:00:00'")
+    conn.commit()
+    archives.archiver(conn, 2)
+    with pytest.raises(archives.PurgeRefusee):
+        archives.purger_saison(conn, "2025-2026", "a@x.fr")
+    conn.close()
+
+
+def test_reimport_desarchive(env):
+    import import_selecge
+    conn = get_connection(env)
+    row = conn.execute("SELECT * FROM competition WHERE id=1").fetchone()
+    archives.archiver(conn, 1)
+    import_selecge.importer(conn, {"competition": {
+        "nom": row["nom"], "categorie": row["categorie"], "format": row["format"],
+        "date": row["date"]}, "qualifies": []})
+    conn.commit()
+    assert conn.execute("SELECT archivee FROM competition WHERE id=1").fetchone()[0] == 0
+    conn.close()

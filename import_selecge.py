@@ -95,8 +95,10 @@ def _upsert_competition(conn, c):
     if row:
         comp_id = row["id"]
         conn.execute(
+            # Ré-import d'une compétition archivée = elle redevient active.
             "UPDATE competition SET arme=?, genre=?, lieu=?, date_limite=?, "
-            "arbitres_requis=?, type_arbitrage=?, seuil1=?, seuil2=?, source_arbitres=? "
+            "arbitres_requis=?, type_arbitrage=?, seuil1=?, seuil2=?, source_arbitres=?, "
+            "archivee=0, date_archivage=NULL "
             "WHERE id=?",
             (champs["arme"], champs["genre"], champs["lieu"], champs["date_limite"],
              champs["arbitres_requis"], champs["type_arbitrage"], champs["seuil1"],

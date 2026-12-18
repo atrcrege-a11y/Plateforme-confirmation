@@ -28,7 +28,20 @@ CREATE TABLE IF NOT EXISTS competition (
                     CHECK(type_arbitrage IN ('none','standard','master')),
     seuil1          INTEGER NOT NULL DEFAULT 4,
     seuil2          INTEGER NOT NULL DEFAULT 9,
-    source_arbitres TEXT NOT NULL DEFAULT 'aucun'
+    source_arbitres TEXT NOT NULL DEFAULT 'aucun',
+    -- archivage (v6) : masquée du dashboard, lien club en lecture seule
+    archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1
+    date_archivage  TEXT
+);
+
+-- Suivi export / purge par saison (v6) -------------------------------
+CREATE TABLE IF NOT EXISTS archive_saison (
+    saison      TEXT PRIMARY KEY,                  -- '2025-2026'
+    date_export TEXT,
+    exporte_par TEXT,
+    date_purge  TEXT,
+    purge_par   TEXT,
+    nb_purgees  INTEGER
 );
 
 -- Qualifiés (importés de l'export SelecGE) -------------------------

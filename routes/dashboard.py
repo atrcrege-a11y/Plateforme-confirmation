@@ -12,6 +12,7 @@ from db import get_connection
 from champs import champs_tireur
 from arbitrage import NIVEAUX_ARBITRE
 import dashboard as dash
+import archives
 import auth
 
 bp = Blueprint("dashboard", __name__)
@@ -30,7 +31,8 @@ def page_dashboard():
 def api_dashboard():
     conn = get_connection()
     try:
-        return jsonify({"competitions": dash.agreger(conn)})
+        archivees = request.args.get("archivees") == "1"
+        return jsonify({"competitions": dash.agreger(conn, archivees=archivees)})
     finally:
         conn.close()
 
@@ -78,8 +80,10 @@ def corriger_confirmation(confirmation_id):
             abort(404, description="Confirmation inconnue")
         comp_id, club_id = conf["competition_id"], conf["club_id"]
         comp = conn.execute(
-            "SELECT categorie FROM competition WHERE id = ?", (comp_id,)
+            "SELECT categorie, archivee FROM competition WHERE id = ?", (comp_id,)
         ).fetchone()
+        if comp["archivee"]:
+            return jsonify({"error": "Compétition archivée : restaurez-la pour la corriger"}), 409
 
         ids = [p.get("qualifie_id") for p in participations]
         if ids:
@@ -137,6 +141,88 @@ def corriger_confirmation(confirmation_id):
         }), 200
     finally:
         conn.close()
+
+
+# ── Archivage / purge ─────────────────────────────────────────────
+
+@bp.route("/api/dashboard/archiver/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def archiver(comp_id):
+    conn = get_connection()
+    try:
+        if not archives.archiver(conn, comp_id):
+            return jsonify({"error": "Compétition inconnue ou déjà archivée"}), 404
+        return jsonify({"archivee": True})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/restaurer/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def restaurer(comp_id):
+    conn = get_connection()
+    try:
+        if not archives.restaurer(conn, comp_id):
+            return jsonify({"error": "Compétition inconnue ou non archivée"}), 404
+        return jsonify({"archivee": False})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/archiver-terminees", methods=["POST"])
+@auth.api_auth(*VUE)
+def archiver_terminees():
+    conn = get_connection()
+    try:
+        return jsonify({"archivees": archives.archiver_terminees(conn)})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/saisons", methods=["GET"])
+@auth.api_auth(*VUE)
+def saisons():
+    conn = get_connection()
+    try:
+        return jsonify({"saisons": archives.saisons_archivees(conn)})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/export-saison/<saison>", methods=["GET"])
+@auth.api_auth(*VUE)
+def export_saison(saison):
+    conn = get_connection()
+    try:
+        contenu = archives.export_saison(conn, saison, auth.utilisateur_courant()["email"])
+    finally:
+        conn.close()
+    if contenu is None:
+        abort(404, description="Aucune compétition archivée pour cette saison")
+    return Response(
+        contenu,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition":
+                 f'attachment; filename="archives_{saison.replace(" ", "_")}.xlsx"'},
+    )
+
+
+@bp.route("/api/dashboard/purger", methods=["POST"])
+@auth.api_auth("admin")
+def purger():
+    """Suppression définitive d'une saison archivée (admin, après export)."""
+    data = request.get_json(silent=True) or {}
+    saison = data.get("saison") or ""
+    if data.get("confirmation") != saison:
+        return jsonify({"error": "Confirmation incorrecte : retapez le nom de la saison"}), 400
+    conn = get_connection()
+    try:
+        n = archives.purger_saison(conn, saison, auth.utilisateur_courant()["email"])
+    except archives.PurgeRefusee as e:
+        return jsonify({"error": str(e)}), 409
+    finally:
+        conn.close()
+    return jsonify({"saison": saison, "competitions_supprimees": n})
 
 
 @bp.route("/cron/rappels/<token>", methods=["GET"])

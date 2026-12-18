@@ -13,10 +13,14 @@ def is_admin(token):
     return token == admin_token()
 
 
-def agreger(conn):
+def agreger(conn, archivees=False):
+    """Compétitions actives (par défaut) ou archivées, avec leur saison."""
+    from archives import saison_de
     competitions = conn.execute(
-        "SELECT id, nom, categorie, format, arme, genre, date, lieu, date_limite "
-        "FROM competition ORDER BY date_limite, nom"
+        "SELECT id, nom, categorie, format, arme, genre, date, lieu, date_limite, "
+        "       archivee, date_archivage "
+        "FROM competition WHERE archivee = ? ORDER BY date_limite, nom",
+        (1 if archivees else 0,),
     ).fetchall()
     out = []
     for comp in competitions:
@@ -99,6 +103,8 @@ def agreger(conn):
             "format": comp["format"], "arme": comp["arme"], "genre": comp["genre"],
             "date": comp["date"], "lieu": comp["lieu"],
             "date_limite": comp["date_limite"], "clubs_total": total,
+            "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
+            "saison": saison_de(comp["date"], comp["date_limite"]),
             "clubs_confirmes": n_confirmes, "clubs_en_attente": total - n_confirmes,
             "tireurs_presents": n_presents, "arbitres": n_arbitres, "clubs": clubs,
         })
