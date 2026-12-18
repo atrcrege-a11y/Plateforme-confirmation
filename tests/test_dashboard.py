@@ -153,3 +153,16 @@ def test_correction_erreur_400_lisible(client):
                     json={"participations": [{"qualifie_id": qid, "present": True}], "arbitres": []})
     assert r.status_code == 400
     assert r.get_json()["error"] == "Veste manquante pour un tireur confirmé"
+
+
+def test_suivi_expose_genre_et_rang_label(client):
+    """SuiviGE (2026-12-18) : séparer H/D et trier par classement."""
+    from db import get_connection
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    conn.execute("UPDATE qualifie SET genre='D', rang_label='CL GE 3' WHERE id=1")
+    conn.commit(); conn.close()
+    comps = client.get("/api/dashboard").get_json()["competitions"]
+    att = [a for c in comps for k in c["clubs"] for a in k["attendus"]]
+    q1 = next(a for a in att if a["qualifie_id"] == 1)
+    assert q1["genre"] == "D" and q1["rang_label"] == "CL GE 3"
+    assert all("genre" in a and "rang_label" in a for a in att)

@@ -69,9 +69,10 @@ def agreger(conn, archivees=False, saison=None):
             ]
             attendus = [
                 {"qualifie_id": q["id"], "nom": q["nom"], "prenom": q["prenom"],
-                 "section": q["section"], "equipe": q["equipe"], "rang": q["rang"]}
+                 "section": q["section"], "equipe": q["equipe"], "rang": q["rang"],
+                 "genre": q["genre"], "rang_label": q["rang_label"]}
                 for q in conn.execute(
-                    "SELECT id, nom, prenom, section, equipe, rang FROM qualifie "
+                    "SELECT id, nom, prenom, section, equipe, rang, genre, rang_label FROM qualifie "
                     "WHERE competition_id = ? AND club_id = ? ORDER BY equipe, rang, nom",
                     (comp["id"], cf["club_id"]),
                 ).fetchall()
