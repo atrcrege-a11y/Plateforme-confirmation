@@ -26,10 +26,9 @@ def base_url():
 
 
 def _parse_date(s):
-    try:
-        return datetime.date.fromisoformat((s or "").strip())
-    except ValueError:
-        return None
+    # Les dates SelecGE arrivent en texte libre (« vendredi 23 mai 2026 »).
+    from archives import parse_date
+    return parse_date(s)
 
 
 def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
