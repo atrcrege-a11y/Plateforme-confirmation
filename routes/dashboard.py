@@ -85,7 +85,7 @@ def corriger_confirmation(confirmation_id):
             abort(404, description="Confirmation inconnue")
         comp_id, club_id = conf["competition_id"], conf["club_id"]
         comp = conn.execute(
-            "SELECT categorie, archivee FROM competition WHERE id = ?", (comp_id,)
+            "SELECT categorie, nom, archivee FROM competition WHERE id = ?", (comp_id,)
         ).fetchone()
         if comp["archivee"]:
             return jsonify({"error": "Compétition archivée : restaurez-la pour la corriger"}), 409
@@ -107,12 +107,13 @@ def corriger_confirmation(confirmation_id):
         for a in arbitres:
             if a.get("niveau") not in NIVEAUX_ARBITRE:
                 abort(400, description=f"Niveau d'arbitre invalide : {a.get('niveau')!r}")
-        requis = [c["key"] for c in champs_tireur(comp["categorie"]) if c.get("required")]
+        requis = [c["key"] for c in champs_tireur(comp["categorie"], comp["nom"]) if c.get("required")]
         for p in participations:
             if p.get("present"):
                 for key in requis:
                     if not (p.get(key) or "").strip():
-                        abort(400, description=f"Champ '{key}' manquant pour un tireur present")
+                        abort(400, description=f"Veste manquante pour un tireur présent" if key == "taille_veste"
+                              else f"Champ '{key}' manquant pour un tireur présent")
 
         conn.execute("DELETE FROM participation_tireur WHERE confirmation_id = ?", (confirmation_id,))
         conn.execute("DELETE FROM arbitre WHERE confirmation_id = ?", (confirmation_id,))

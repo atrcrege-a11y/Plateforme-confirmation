@@ -92,12 +92,8 @@
       <p class="mut" style="margin:8px 0 0">La purge supprime définitivement les compétitions archivées de la saison. Elle n'est possible qu'après un export Excel fait depuis le dernier archivage.</p></div>`;
   }
   const BTN = "font:inherit;font-size:13px;padding:6px 13px;border:1px solid var(--info);border-radius:9px;background:#fff;color:var(--info);cursor:pointer";
-  function champFor(cat){
-    const c = (cat||'').toUpperCase();
-    if(c.startsWith('M15')) return {key:'taille_veste', label:'Veste', options:['T8','T10','T12','T14','S','M','L','XL']};
-    if(/^V[1-4]$/.test(c) || c.startsWith('VETERAN') || c.startsWith('VÉTÉRAN')) return {key:'categorie_age', label:'Catégorie', options:['V1-V2','V3-V4']};
-    return null;
-  }
+  // Champ par tireur fourni par le serveur (champs.py) : veste = Fête des Jeunes seulement.
+  function champFor(champs){ return (champs && champs.length) ? champs[0] : null; }
   function ouvrirCorrection(confId){
     const cell = document.getElementById('det-'+confId);
     const roster = ROSTERS[confId] || [], champ = champFor(CATS[confId]);
@@ -208,11 +204,11 @@
     const attendusTotal = c.clubs.reduce((s,k) => s + (k.attendus_total || 0), 0);
     const rows = c.clubs.map(k => {
       const conf = k.statut === "confirmee";
-      const roster = k.attendus || [];
-      ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.categorie;
+      const roster = k.attendus || [], champ = champFor(c.champs);
+      ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
       const sub = roster.length
         ? `<table class="sub">
-             <thead><tr><th>Tireur</th><th>Équipe / section</th><th>Présence</th><th>Veste</th></tr></thead>
+             <thead><tr><th>Tireur</th><th>Équipe / section</th><th>Présence</th>${champ ? `<th>${esc(champ.label)}</th>` : ''}</tr></thead>
              <tbody>${roster.map(t => {
                const pres = !t.saisi
                  ? '<span class="badge warn">À confirmer</span>'
@@ -221,7 +217,7 @@
                  <td>${esc(t.nom)} ${esc(t.prenom)}</td>
                  <td>${esc(t.equipe || t.section || '—')}</td>
                  <td>${pres}</td>
-                 <td>${esc(t.taille_veste || '—')}</td>
+                 ${champ ? `<td>${esc(t[champ.key] || '—')}</td>` : ''}
                </tr>`;
              }).join("")}</tbody>
            </table>`
