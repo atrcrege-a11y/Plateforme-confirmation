@@ -55,16 +55,19 @@ def test_migration_v5_vers_v6(tmp_path):
     sql = sql.replace(",\n    -- archivage (v6) : masquée du dashboard, lien club en lecture seule\n"
                       "    archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1\n"
                       "    date_archivage  TEXT", "")
+    sql = sql.replace(",\n    correspondant TEXT,\n    email2    TEXT", "")  # colonnes v7
     sql = sql.split("-- Suivi export / purge")[0] + "-- Qualifiés" + sql.split("-- Qualifiés", 1)[1]
     conn.executescript(sql)
     conn.execute("PRAGMA user_version = 5")
     conn.commit()
     conn.close()
-    assert migrate.migrate(db) == 6
+    assert migrate.migrate(db) == migrate.SCHEMA_VERSION
     conn = get_connection(db)
     cols = [r[1] for r in conn.execute("PRAGMA table_info(competition)")]
     assert "archivee" in cols and "date_archivage" in cols
     conn.execute("SELECT * FROM archive_saison").fetchall()
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(club)")]
+    assert "correspondant" in cols and "email2" in cols  # v7
     conn.close()
 
 

@@ -38,7 +38,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
     date_limite, jours_restants.
     """
     rows = conn.execute(
-        "SELECT cf.token, cl.nom AS club_nom, cl.email AS club_email, "
+        "SELECT cf.token, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
         "       co.nom AS competition_nom, co.date_limite "
         "FROM confirmation cf "
         "JOIN club cl ON cl.id = cf.club_id "
@@ -46,6 +46,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
         "WHERE cf.statut = 'en_attente' AND co.archivee = 0"
     ).fetchall()
 
+    from clubs import destinataires
     cibles = []
     for r in rows:
         limite = _parse_date(r["date_limite"])
@@ -56,7 +57,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
             cibles.append({
                 "token": r["token"],
                 "club_nom": r["club_nom"],
-                "club_email": r["club_email"],
+                "club_email": destinataires(r["club_email"], r["club_email2"]),
                 "competition_nom": r["competition_nom"],
                 "date_limite": r["date_limite"],
                 "jours_restants": restants,

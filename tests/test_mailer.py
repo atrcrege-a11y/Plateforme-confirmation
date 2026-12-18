@@ -77,7 +77,7 @@ def test_message_html_visuel():
     assert "Confirmé" in html
     assert "1/2" in html  # 1 présent / 2 tireurs
     # Colonnes du tableau (mêmes intitulés que le dashboard)
-    for col in ("Tireur", "Équipe / section", "Présence", "Veste"):
+    for col in ("Tireur", "Équipe / section", "Participation", "Veste"):
         assert col in html
     # Lignes tireurs : nom, section, présence, veste
     assert "Durand Léa" in html and "Hommes — Qualifiés" in html
@@ -206,3 +206,17 @@ def test_rappel_html_lien_cliquable():
     lien = "https://exemple.test/c/tok-abc"
     html = mailer.construire_rappel_html("CE X", "CDF", "2027-01-15", 3, lien)
     assert f'href="{lien}"' in html and "Je valide mes tireurs ici" in html
+
+
+def test_recap_club_montre_les_sans_reponse():
+    tireurs = [{"nom": "DURAND", "prenom": "Léa", "present": True, "taille_veste": "M"},
+               {"nom": "ROY", "prenom": "Max", "present": False},
+               {"nom": "PETIT", "prenom": "Zoé", "present": None}]
+    _, corps = mailer.construire_accuse_club("CDF", "CE X", tireurs, [])
+    assert "Sans réponse (1)" in corps and "- Zoé PETIT" in corps
+    assert "Désistés (1)" in corps and "Zoé PETIT" not in corps.split("Désistés")[1].split("Sans réponse")[0]
+    html = mailer.construire_message_html("CDF", "CE X", tireurs, [], lien="https://x.test/c/t")
+    assert "1 tireur(s) sans réponse" in html and "Zoé PETIT" in html
+    assert html.count(">Sans réponse<") == 1 and ">Désisté<" in html
+    # aucun sans réponse : pas d'encadré
+    assert "sans réponse</b>" not in mailer.construire_message_html("CDF", "CE X", tireurs[:2], [])

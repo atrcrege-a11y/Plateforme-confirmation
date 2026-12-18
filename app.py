@@ -11,6 +11,7 @@ from routes.confirm import bp as bp_confirm
 from routes.dashboard import bp as bp_dashboard
 from routes.auth import bp as bp_auth
 from routes.import_api import bp as bp_import
+from routes.clubs import bp as bp_clubs
 
 
 def create_app():
@@ -43,6 +44,7 @@ def create_app():
     app.register_blueprint(bp_confirm)
     app.register_blueprint(bp_dashboard)
     app.register_blueprint(bp_import)
+    app.register_blueprint(bp_clubs)
     return app
 
 

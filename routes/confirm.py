@@ -114,7 +114,7 @@ def enregistrer_confirmation(token):
             abort(409, description="Compétition archivée : confirmation close")
         if not participations:
             abort(400, description="Choisis « Confirmé » ou « Désisté » pour au moins un tireur.")
-        club = _row(conn, "SELECT nom, email FROM club WHERE id = ?", (club_id,))
+        club = _row(conn, "SELECT nom, email, email2 FROM club WHERE id = ?", (club_id,))
 
         ids = [p.get("qualifie_id") for p in participations]
         if ids:
@@ -167,16 +167,19 @@ def enregistrer_confirmation(token):
 
         tireurs_detail = [
             {
-                "nom": r["nom"], "prenom": r["prenom"], "present": bool(r["present"]),
+                "nom": r["nom"], "prenom": r["prenom"],
+                "present": None if r["present"] is None else bool(r["present"]),
                 "taille_veste": r["taille_veste"], "categorie_age": r["categorie_age"],
                 "equipe": r["equipe"], "section": r["section"],
             }
             for r in conn.execute(
+                # Tous les tireurs du club : sans ligne de participation = « Sans réponse »
                 "SELECT q.nom, q.prenom, q.equipe, q.section, pt.present, pt.taille_veste, pt.categorie_age "
-                "FROM participation_tireur pt "
-                "LEFT JOIN qualifie q ON q.id = pt.qualifie_id "
-                "WHERE pt.confirmation_id = ? ORDER BY q.equipe, q.rang, q.nom",
-                (conf["id"],),
+                "FROM qualifie q "
+                "LEFT JOIN participation_tireur pt "
+                "  ON pt.qualifie_id = q.id AND pt.confirmation_id = ? "
+                "WHERE q.competition_id = ? AND q.club_id = ? ORDER BY q.equipe, q.rang, q.nom",
+                (conf["id"], comp_id, club_id),
             ).fetchall()
         ]
         arbitres_detail = [
@@ -188,7 +191,8 @@ def enregistrer_confirmation(token):
                                       arbitres_detail, modification=est_modification)
         # Accusé détaillé au club (best-effort, n'altère pas la confirmation)
         from rappels import base_url
-        accuse = notifier_accuse_club(comp["nom"], club["nom"], club["email"],
+        from clubs import destinataires
+        accuse = notifier_accuse_club(comp["nom"], club["nom"], destinataires(club["email"], club["email2"]),
                                       tireurs_detail, arbitres_detail,
                                       lien=f"{base_url()}/c/{token}",
                                       modification=est_modification)

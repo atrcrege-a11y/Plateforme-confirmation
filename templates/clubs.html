@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Clubs — Escrime Grand Est{% endblock %}
+{% block header_title %}Clubs{% endblock %}
+{% block header_sub %}Correspondants et adresses des clubs{% endblock %}
+
+{% block header_right %}
+<div class="userbar">
+  <span class="who">{{ user.nom }}{% if user.role == 'admin' %} (admin){% endif %}</span>
+  <a href="/dashboard">Tableau de bord</a>
+  <a href="/logout">Déconnexion</a>
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<style>
+  .clubs input{font:inherit;font-size:13px;width:100%;min-width:0;padding:6px 8px;border:1px solid var(--bord);border-radius:8px;background:#fff}
+  .clubs input.err{border-color:var(--err)}
+  .clubs tr.modifie td{background:var(--infobg)}
+  .clubs td{vertical-align:middle}
+  .imp ul{margin:6px 0 10px 18px;padding:0;font-size:13px}
+  .imp h3{font-size:14px;margin:12px 0 4px}
+  .avant{color:var(--mut);text-decoration:line-through}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wrap">
+  <div class="card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+    <input id="filtre" placeholder="Rechercher un club, un nom, une adresse…" oninput="rendu()"
+           style="font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--bord);border-radius:9px;min-width:240px;flex:1">
+    <a class="btn" href="/api/clubs/export">Exporter en Excel</a>
+    <label class="btn" style="margin:0">Importer un fichier…
+      <input id="fichier" type="file" accept=".xlsx,.csv" style="display:none" onchange="apercu()">
+    </label>
+    <span id="msg" class="mut"></span>
+  </div>
+
+  <div id="import" class="card imp" style="display:none"></div>
+
+  <div class="card">
+    <p class="mut" style="margin:0">Modifie une ligne puis clique sur « Enregistrer ». Les relances et les récapitulatifs partent au mail principal et au mail secondaire. <span class="badge warn">À renseigner</span> = adresse provisoire mise par l'import SelecGE : les mails de ce club n'arrivent pas au club.</p>
+    <table class="clubs">
+      <thead><tr><th style="width:28%">Club</th><th style="width:20%">Correspondant</th><th style="width:22%">Mail</th><th style="width:22%">Mail secondaire</th><th></th></tr></thead>
+      <tbody id="liste"><tr><td colspan="5" class="mut">Chargement…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  let CLUBS = [];
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const LIB = {correspondant: "correspondant", email: "mail", email2: "mail secondaire"};
+
+  async function charger(){
+    const r = await fetch("/api/clubs");
+    if(!r.ok){ document.getElementById("liste").innerHTML = '<tr><td colspan="5">Accès refusé.</td></tr>'; return; }
+    CLUBS = (await r.json()).clubs;
+    rendu();
+  }
+
+  function rendu(){
+    const f = document.getElementById("filtre").value.trim().toLowerCase();
+    const rows = CLUBS.filter(c => !f || [c.nom, c.correspondant, c.email, c.email2].join(" ").toLowerCase().includes(f));
+    document.getElementById("liste").innerHTML = rows.map(c => `
+      <tr data-id="${c.id}">
+        <td><input data-k="nom" value="${esc(c.nom)}" oninput="modif(${c.id})"></td>
+        <td><input data-k="correspondant" value="${esc(c.correspondant)}" oninput="modif(${c.id})"></td>
+        <td><input data-k="email" type="email" value="${esc(c.a_renseigner ? "" : c.email)}" placeholder="${c.a_renseigner ? "à renseigner" : ""}" oninput="modif(${c.id})"></td>
+        <td><input data-k="email2" type="email" value="${esc(c.email2)}" oninput="modif(${c.id})"></td>
+        <td style="white-space:nowrap">${c.a_renseigner ? '<span class="badge warn">À renseigner</span> ' : ""}<button class="btn" disabled onclick="enregistrer(${c.id})">Enregistrer</button></td>
+      </tr>`).join("") || '<tr><td colspan="5" class="mut">Aucun club.</td></tr>';
+  }
+
+  function modif(id){
+    const tr = document.querySelector(`tr[data-id="${id}"]`);
+    tr.classList.add("modifie"); tr.querySelector("button").disabled = false;
+  }
+
+  async function enregistrer(id){
+    const tr = document.querySelector(`tr[data-id="${id}"]`);
+    const d = {}; tr.querySelectorAll("input").forEach(i => { d[i.dataset.k] = i.value.trim(); i.classList.remove("err"); });
+    const club = CLUBS.find(c => c.id === id);
+    if(club && club.a_renseigner && !d.email) delete d.email;  // garde l'adresse provisoire
+    const r = await fetch(`/api/clubs/${id}`, {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(d)});
+    const msg = document.getElementById("msg");
+    if(!r.ok){
+      const e = (await r.json().catch(() => ({}))).error || "Erreur";
+      msg.textContent = e; msg.style.color = "var(--err)";
+      if(/mail secondaire/.test(e)) tr.querySelector('[data-k="email2"]').classList.add("err");
+      else if(/mail/.test(e)) tr.querySelector('[data-k="email"]').classList.add("err");
+      return;
+    }
+    msg.style.color = ""; msg.textContent = "Enregistré.";
+    await charger();
+  }
+
+  // -- Import : aperçu puis application ---------------------------------
+  async function envoyerFichier(mode){
+    const f = document.getElementById("fichier").files[0];
+    if(!f) return null;
+    const fd = new FormData(); fd.append("fichier", f); fd.append("mode", mode);
+    const r = await fetch("/api/clubs/import", {method: "POST", body: fd});
+    const d = await r.json().catch(() => ({error: "Réponse illisible"}));
+    if(!r.ok){ afficherImport(`<p style="color:var(--err)">${esc(d.error)}</p>`); return null; }
+    return d;
+  }
+
+  function afficherImport(html){ const b = document.getElementById("import"); b.style.display = "block"; b.innerHTML = html; }
+
+  async function apercu(){
+    const d = await envoyerFichier("apercu");
+    if(!d) return;
+    const nb = d.ajouts.length + d.modifications.length;
+    let h = `<b>Aperçu de l'import</b> <span class="mut">(rien n'est encore modifié)</span>`;
+    h += `<h3>${d.ajouts.length} club(s) ajouté(s)</h3>` + (d.ajouts.length ? "<ul>" + d.ajouts.map(a =>
+      `<li><b>${esc(a.club)}</b> — ${esc(a.correspondant || "sans correspondant")} · ${esc(a.email)}${a.email2 ? " · " + esc(a.email2) : ""}</li>`).join("") + "</ul>" : "");
+    h += `<h3>${d.modifications.length} club(s) modifié(s)</h3>` + (d.modifications.length ? "<ul>" + d.modifications.map(m =>
+      `<li><b>${esc(m.club)}</b> : ` + Object.entries(m.changements).map(([k, v]) =>
+        `${LIB[k]} <span class="avant">${esc(v.avant) || "vide"}</span> → ${esc(v.apres) || "vide"}`).join(" ; ") + "</li>").join("") + "</ul>" : "");
+    h += `<p class="mut">${d.identiques} club(s) inchangé(s).</p>`;
+    if(d.erreurs.length) h += `<h3 style="color:var(--err)">${d.erreurs.length} ligne(s) ignorée(s)</h3><ul>` + d.erreurs.map(e =>
+      `<li>Ligne ${e.ligne} (${esc(e.club) || "sans nom"}) : ${esc(e.erreurs.join(", "))}</li>`).join("") + "</ul>";
+    if(d.absents.length) h += `<h3>${d.absents.length} club(s) de la plateforme absent(s) du fichier</h3><p class="mut">Ils sont conservés tels quels : ${esc(d.absents.join(", "))}.</p>`;
+    h += `<div style="display:flex;gap:10px;margin-top:10px">` +
+         (nb ? `<button class="btn" style="background:var(--info);color:#fff" onclick="appliquer()">Appliquer l'import (${nb})</button>` : `<span class="mut">Rien à appliquer.</span>`) +
+         `<button class="btn" onclick="annulerImport()">Annuler</button></div>`;
+    afficherImport(h);
+  }
+
+  async function appliquer(){
+    const d = await envoyerFichier("appliquer");
+    if(!d) return;
+    afficherImport(`<b>Import appliqué</b> : ${d.ajouts.length} ajout(s), ${d.modifications.length} modification(s)` +
+      (d.erreurs.length ? `, ${d.erreurs.length} ligne(s) ignorée(s)` : "") + ".");
+    document.getElementById("fichier").value = "";
+    await charger();
+  }
+
+  function annulerImport(){ document.getElementById("fichier").value = ""; document.getElementById("import").style.display = "none"; }
+
+  charger();
+</script>
+{% endblock %}

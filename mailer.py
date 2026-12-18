@@ -33,7 +33,8 @@ def _ligne_tireur(t):
 
 def construire_message(competition_nom, club_nom, tireurs, arbitres, modification=False):
     presents = [t for t in tireurs if t.get("present")]
-    absents = [t for t in tireurs if not t.get("present")]
+    absents = [t for t in tireurs if t.get("present") is not None and not t.get("present")]
+    sans_rep = [t for t in tireurs if t.get("present") is None]
     libelle = "Modification" if modification else "Confirmation"
     verbe = "a MODIFIÉ" if modification else "a confirmé"
     sujet = f"[{libelle} LREGE] {club_nom} — {competition_nom}"
@@ -49,6 +50,10 @@ def construire_message(competition_nom, club_nom, tireurs, arbitres, modificatio
         lignes += ["", f"Tireurs désistés ({len(absents)}) :"]
         lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                    for a in absents]
+    if sans_rep:
+        lignes += ["", f"Tireurs sans réponse ({len(sans_rep)}) :"]
+        lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
+                   for a in sans_rep]
     lignes += ["", f"Arbitres ({len(arbitres)}) :"]
     lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                f" ({a.get('club', '')}, {a.get('niveau', '')})"
@@ -80,8 +85,10 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
                             intro=None, badge_texte="Confirmé", lien=None):
     OK_BG, OK = "#e9f5ee", "#2f7d4f"
     KO_BG, KO = "#f6e4e3", "#b3261e"
+    WARN_BG, WARN = "#fdf1d8", "#8a5a00"
     TXT, MUT, BORD = "#1f2328", "#5f6b76", "#e0ddd5"
     presents = [t for t in tireurs if t.get("present")]
+    sans_rep = [t for t in tireurs if t.get("present") is None]
     TH = (f"text-align:left;padding:6px 8px;color:{MUT};"
           f"font-weight:600;font-size:12px")
     TD = f"padding:6px 8px;border-top:1px solid {BORD};font-size:14px"
@@ -90,8 +97,11 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
     for t in tireurs:
         nom = f"{_esc(t.get('nom', ''))} {_esc(t.get('prenom', ''))}".strip()
         sec = _esc(t.get("equipe") or t.get("section") or "—")
-        pres = (_badge("Confirmé", OK_BG, OK) if t.get("present")
-                else _badge("Désisté", KO_BG, KO))
+        if t.get("present") is None:
+            pres = _badge("Sans réponse", WARN_BG, WARN)
+        else:
+            pres = (_badge("Confirmé", OK_BG, OK) if t.get("present")
+                    else _badge("Désisté", KO_BG, KO))
         veste = _esc(t.get("taille_veste") or "—")
         lignes.append(
             f'<tr><td style="{TD}">{nom}</td>'
@@ -103,7 +113,7 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f'<table style="width:100%;border-collapse:collapse;margin-top:10px">'
         f'<thead><tr><th style="{TH}">Tireur</th>'
         f'<th style="{TH}">Équipe / section</th>'
-        f'<th style="{TH}">Présence</th>'
+        f'<th style="{TH}">Participation</th>'
         f'<th style="{TH}">Veste</th></tr></thead>'
         f'<tbody>{"".join(lignes)}</tbody></table>')
 
@@ -120,6 +130,14 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
 
     intro_html = (f'<p style="margin:8px 0 0;color:{TXT};font-size:14px">{_esc(intro)}</p>'
                   if intro else '')
+    alerte = ""
+    if sans_rep:
+        noms = ", ".join(f"{_esc(t.get('prenom', ''))} {_esc(t.get('nom', ''))}".strip()
+                         for t in sans_rep)
+        alerte = (f'<div style="margin:12px 0 0;padding:10px 12px;border-radius:9px;'
+                  f'background:{WARN_BG};border:1px solid #f0c36d;color:{WARN};font-size:14px">'
+                  f'<b>&#9888; {len(sans_rep)} tireur(s) sans réponse</b> : {noms}.<br>'
+                  f'À confirmer ou désister avant la date limite.</div>')
 
     return (
         f'<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;'
@@ -132,7 +150,7 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f'<p style="margin:6px 0 0;color:{MUT};font-size:13px">'
         f'<b style="color:{TXT}">{len(presents)}/{len(tireurs)}</b> confirmés'
         f' · <b style="color:{TXT}">{len(arbitres)}</b> arbitre(s)</p>'
-        f'{intro_html}'
+        f'{intro_html}{alerte}'
         f'{table}{arb}'
         f'{_bouton(lien, "Modifier mes tireurs ici") if lien else ""}'
         f'<p style="margin:14px 0 0;color:{MUT};font-size:12px">'
@@ -167,7 +185,8 @@ def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modific
                            lien=None):
     """Accusé envoyé AU CLUB après validation/modification, avec le détail confirmé."""
     presents = [t for t in tireurs if t.get("present")]
-    absents = [t for t in tireurs if not t.get("present")]
+    absents = [t for t in tireurs if t.get("present") is not None and not t.get("present")]
+    sans_rep = [t for t in tireurs if t.get("present") is None]
     if modification:
         sujet = f"[LREGE] Sélection mise à jour — {competition_nom}"
         phrase = f"Votre sélection pour « {competition_nom} » a bien été mise à jour. Merci !"
@@ -188,6 +207,10 @@ def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modific
         lignes += ["", f"Désistés ({len(absents)}) :"]
         lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                    for a in absents]
+    if sans_rep:
+        lignes += ["", f"⚠ Sans réponse ({len(sans_rep)}), à confirmer ou désister avant la date limite :"]
+        lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
+                   for a in sans_rep]
     lignes += ["", f"Arbitres ({len(arbitres)}) :"]
     lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                f" ({a.get('club', '')}, {a.get('niveau', '')})"
@@ -260,13 +283,28 @@ def notifier_confirmation(competition_nom, club_nom, tireurs, arbitres, modifica
     return _envoyer(_recipients(), sujet, corps, html)
 
 
+def _adresses(club_email):
+    """club_email : une adresse, « a, b » ou une liste (mail principal + secondaire)."""
+    if isinstance(club_email, (list, tuple)):
+        items = club_email
+    else:
+        items = str(club_email or "").replace(";", ",").split(",")
+    out = []
+    for e in items:
+        e = (e or "").strip()
+        if e and e.lower() not in [x.lower() for x in out]:
+            out.append(e)
+    return out
+
+
 def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitres,
                          modification=False, lien=None):
     """Accusé détaillé AU CLUB après validation/modification. Best-effort.
 
     Sans club_email, ne tente aucun envoi (retourne un résultat 'non envoyé').
     """
-    if not (club_email or "").strip():
+    adresses = _adresses(club_email)
+    if not adresses:
         return {"sent": False, "dry_run": False, "recipients": [],
                 "subject": None, "error": "club_email manquant"}
     sujet, corps = construire_accuse_club(competition_nom, club_nom, tireurs, arbitres,
@@ -276,7 +314,7 @@ def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitre
     badge = "Modifié" if modification else "Confirmé"
     html = construire_message_html(competition_nom, club_nom, tireurs, arbitres,
                                    intro=intro, badge_texte=badge, lien=lien)
-    return _envoyer([club_email.strip()], sujet, corps, html)
+    return _envoyer(adresses, sujet, corps, html)
 
 
 def notifier_creation_selection(comp, resume):
@@ -290,4 +328,4 @@ def notifier_rappel_club(club_email, club_nom, competition_nom,
     sujet, corps = construire_rappel(club_nom, competition_nom,
                                      date_limite, jours_restants, lien)
     html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien)
-    return _envoyer([club_email], sujet, corps, html)
+    return _envoyer(_adresses(club_email), sujet, corps, html)

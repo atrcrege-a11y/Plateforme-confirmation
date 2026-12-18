@@ -124,6 +124,10 @@ def _club_id(conn, nom_club, cache, stats):
     if nom in cache:
         return cache[nom]
     row = conn.execute("SELECT id FROM club WHERE nom=?", (nom,)).fetchone()
+    if row is None:  # même club, graphie différente (accents, points, casse)
+        from clubs import cle
+        k = cle(nom)
+        row = next((r for r in conn.execute("SELECT id, nom FROM club") if cle(r["nom"]) == k), None)
     if row:
         cache[nom] = row["id"]
         return row["id"]
