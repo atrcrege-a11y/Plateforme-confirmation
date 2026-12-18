@@ -69,6 +69,7 @@ def lire_confirmation(token):
                 "format": comp["format"], "arme": comp["arme"], "genre": comp["genre"],
                 "date": comp["date"], "lieu": comp["lieu"], "date_limite": comp["date_limite"],
                 "champs": champs_tireur(comp["categorie"], comp["nom"]),
+                "rappel": comp["rappel"] or "",
             },
             "club": {"id": club["id"], "nom": club["nom"]},
             "statut": conf["statut"],
@@ -109,7 +110,7 @@ def enregistrer_confirmation(token):
         # Modification = le club re-soumet une sélection DÉJÀ confirmée.
         est_modification = conf["statut"] == "confirmee"
         comp_id, club_id = conf["competition_id"], conf["club_id"]
-        comp = _row(conn, "SELECT categorie, nom, archivee FROM competition WHERE id = ?", (comp_id,))
+        comp = _row(conn, "SELECT categorie, nom, archivee, rappel FROM competition WHERE id = ?", (comp_id,))
         if comp["archivee"]:
             abort(409, description="Compétition archivée : confirmation close")
         if not participations:
@@ -194,7 +195,7 @@ def enregistrer_confirmation(token):
         from clubs import destinataires
         accuse = notifier_accuse_club(comp["nom"], club["nom"], destinataires(club["email"], club["email2"]),
                                       tireurs_detail, arbitres_detail,
-                                      lien=f"{base_url()}/c/{token}",
+                                      lien=f"{base_url()}/c/{token}", rappel=comp["rappel"],
                                       modification=est_modification)
 
         return jsonify({

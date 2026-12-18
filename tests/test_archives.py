@@ -52,6 +52,7 @@ def test_migration_v5_vers_v6(tmp_path):
     with open(os.path.join(migrate.BASE_DIR, "schema.sql"), encoding="utf-8") as f:
         sql = f.read()
     # simule une base v5 : schéma sans les colonnes/tables v6
+    sql = sql.replace(",\n    rappel          TEXT                           -- v8 : rappel quotas et critères (texte libre)", "")
     sql = sql.replace(",\n    -- archivage (v6) : masquée du dashboard, lien club en lecture seule\n"
                       "    archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1\n"
                       "    date_archivage  TEXT", "")
@@ -68,6 +69,7 @@ def test_migration_v5_vers_v6(tmp_path):
     conn.execute("SELECT * FROM archive_saison").fetchall()
     cols = [r[1] for r in conn.execute("PRAGMA table_info(club)")]
     assert "correspondant" in cols and "email2" in cols  # v7
+    assert "rappel" in [r[1] for r in conn.execute("PRAGMA table_info(competition)")]  # v8
     conn.close()
 
 

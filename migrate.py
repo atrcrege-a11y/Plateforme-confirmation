@@ -2,7 +2,7 @@
 import os
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 7  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 8  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -34,6 +34,9 @@ MIGRATIONS = {
     7: [  # annuaire des clubs (page /clubs, import/export Excel)
         "ALTER TABLE club ADD COLUMN correspondant TEXT",
         "ALTER TABLE club ADD COLUMN email2 TEXT",
+    ],
+    8: [  # rappel quotas et critères, saisi par compétition (Clément, 2026-12-18)
+        "ALTER TABLE competition ADD COLUMN rappel TEXT",
     ],
 }
 

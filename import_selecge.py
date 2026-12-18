@@ -86,6 +86,10 @@ def _upsert_competition(conn, c):
         source_arbitres=c.get("source_arbitres") or "aucun",
     )
 
+    # Rappel quotas et critères (texte libre) transmis par SelecGE (Clément, 2026-12-18).
+    # Absent ou vide : on garde le texte déjà en base (saisi au tableau de bord).
+    rappel = str(_val(c, "rappel", "rappel_quotas", default="") or "").strip()[:4000] or None
+
     # Clé naturelle : (nom, categorie, format, date)
     row = conn.execute(
         "SELECT id FROM competition WHERE nom=? AND categorie=? AND format=? "
@@ -94,6 +98,8 @@ def _upsert_competition(conn, c):
     ).fetchone()
     if row:
         comp_id = row["id"]
+        if rappel:  # rappel envoyé par SelecGE : remplace le texte en place
+            conn.execute("UPDATE competition SET rappel=? WHERE id=?", (rappel, comp_id))
         conn.execute(
             # Ré-import d'une compétition archivée = elle redevient active.
             "UPDATE competition SET arme=?, genre=?, lieu=?, date_limite=?, "
@@ -108,12 +114,12 @@ def _upsert_competition(conn, c):
     cur = conn.execute(
         "INSERT INTO competition"
         "(nom,categorie,format,arme,genre,date,lieu,date_limite,"
-        " arbitres_requis,type_arbitrage,seuil1,seuil2,source_arbitres)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " arbitres_requis,type_arbitrage,seuil1,seuil2,source_arbitres,rappel)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (champs["nom"], champs["categorie"], champs["format"], champs["arme"],
          champs["genre"], champs["date"], champs["lieu"], champs["date_limite"],
          champs["arbitres_requis"], champs["type_arbitrage"], champs["seuil1"],
-         champs["seuil2"], champs["source_arbitres"]),
+         champs["seuil2"], champs["source_arbitres"], rappel),
     )
     return cur.lastrowid, True
 

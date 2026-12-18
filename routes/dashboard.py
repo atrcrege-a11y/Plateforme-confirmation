@@ -153,6 +153,25 @@ def corriger_confirmation(confirmation_id):
 
 # ── Archivage / purge ─────────────────────────────────────────────
 
+@bp.route("/api/dashboard/rappel/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def enregistrer_rappel(comp_id):
+    """Rappel quotas et critères (texte libre) affiché aux clubs : page et mails."""
+    texte = ((request.get_json(silent=True) or {}).get("rappel") or "").strip()
+    if len(texte) > 4000:
+        abort(400, description="Rappel trop long (4000 caractères maximum)")
+    conn = get_connection()
+    try:
+        n = conn.execute("UPDATE competition SET rappel=? WHERE id=?",
+                         (texte or None, comp_id)).rowcount
+        if not n:
+            abort(404, description="Compétition introuvable")
+        conn.commit()
+        return jsonify({"ok": True, "rappel": texte})
+    finally:
+        conn.close()
+
+
 @bp.route("/api/dashboard/archiver/<int:comp_id>", methods=["POST"])
 @auth.api_auth(*VUE)
 def archiver(comp_id):

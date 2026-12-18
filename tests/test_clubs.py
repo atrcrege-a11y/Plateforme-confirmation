@@ -138,3 +138,25 @@ def test_mails_club_aux_deux_adresses(env):
     cibles = [x for x in rappels.clubs_a_relancer(conn, jour) if x["token"] == "tok-chalons"]
     conn.close()
     assert cibles and cibles[0]["club_email"] == ["chalons@x.fr", "second@x.fr"]
+
+
+def test_ajouter_et_supprimer_club(env):
+    c = _client()
+    r = c.post("/api/clubs", json={"nom": "Club Neuf", "email": "neuf@club.fr"})
+    assert r.status_code == 201
+    cid = r.get_json()["id"]
+    assert c.post("/api/clubs", json={"nom": "CLUB NEUF", "email": "x@y.fr"}).status_code == 400  # doublon
+    assert c.post("/api/clubs", json={"nom": "Autre", "email": "faux"}).status_code == 400
+    assert c.delete(f"/api/clubs/{cid}").status_code == 200
+    assert all(x["id"] != cid for x in c.get("/api/clubs").get_json()["clubs"])
+
+
+def test_suppression_refusee_si_historique(env):
+    c = _client()
+    r = c.delete("/api/clubs/1")                      # Châlons a des tireurs en cours
+    assert r.status_code == 409 and "en cours" in r.get_json()["error"]
+    conn = get_connection(env)
+    conn.execute("UPDATE competition SET archivee=1")
+    conn.commit(); conn.close()
+    r = c.delete("/api/clubs/1")
+    assert r.status_code == 409 and "archivée" in r.get_json()["error"]
