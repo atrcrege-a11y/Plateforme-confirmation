@@ -34,7 +34,8 @@ def agreger(conn, archivees=False, saison=None):
         confs = conn.execute(
             "SELECT cf.id, cf.club_id, cf.token, cf.statut, cf.date_confirmation, "
             "       cf.confirme_par_email, cf.corrige_par, cf.date_correction, "
-            "       cl.nom AS club_nom, cl.email AS club_email "
+            "       cf.lien_envoye_le, cf.lien_envoye_par, "
+            "       cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2 "
             "FROM confirmation cf JOIN club cl ON cl.id = cf.club_id "
             "WHERE cf.competition_id = ? ORDER BY cl.nom",
             (comp["id"],),
@@ -104,6 +105,9 @@ def agreger(conn, archivees=False, saison=None):
                 "tireurs": tireurs, "attendus": roster,
                 "attendus_total": len(attendus), "token": cf["token"],
                 "confirmation_id": cf["id"],
+                "email2": cf["club_email2"],
+                "lien_envoye_le": cf["lien_envoye_le"],
+                "lien_envoye_par": cf["lien_envoye_par"],
             })
         total = len(confs)
         out.append({

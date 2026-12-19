@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS confirmation (
     confirme_par_email  TEXT,
     corrige_par         TEXT,                       -- email admin/secrétariat si correction manuelle
     date_correction     TEXT,
+    lien_envoye_le      TEXT,                       -- dernier envoi du lien depuis le tableau de bord
+    lien_envoye_par     TEXT,
     UNIQUE(competition_id, club_id)
 );
 
