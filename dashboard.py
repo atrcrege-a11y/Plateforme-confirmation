@@ -2,6 +2,8 @@
 import io
 import os
 
+from arbitrage import NIVEAUX_LIBELLES
+
 DEFAULT_ADMIN_TOKEN = "admin-local"
 
 
@@ -48,10 +50,18 @@ def agreger(conn, archivees=False, saison=None):
                 "WHERE confirmation_id = ? AND present = 1",
                 (cf["id"],),
             ).fetchone()["n"]
-            arbitres = conn.execute(
-                "SELECT COUNT(*) AS n FROM arbitre WHERE confirmation_id = ?",
-                (cf["id"],),
-            ).fetchone()["n"]
+            # Noms des arbitres déclarés, visibles au tableau de bord (Clément, 2026-12-19)
+            liste_arbitres = [
+                {"nom": a["nom"], "prenom": a["prenom"], "club": a["club"],
+                 "niveau": a["niveau"],
+                 "niveau_label": NIVEAUX_LIBELLES.get(a["niveau"], a["niveau"] or "")}
+                for a in conn.execute(
+                    "SELECT nom, prenom, club, niveau FROM arbitre "
+                    "WHERE confirmation_id = ? ORDER BY nom, prenom",
+                    (cf["id"],),
+                ).fetchall()
+            ]
+            arbitres = len(liste_arbitres)
             tireurs = [
                 {
                     "nom": t["nom"], "prenom": t["prenom"], "equipe": t["equipe"],
@@ -102,6 +112,7 @@ def agreger(conn, archivees=False, saison=None):
                 "confirme_par_email": cf["confirme_par_email"],
                 "corrige_par": cf["corrige_par"], "date_correction": cf["date_correction"],
                 "presents": presents, "arbitres": arbitres,
+                "liste_arbitres": liste_arbitres,
                 "tireurs": tireurs, "attendus": roster,
                 "attendus_total": len(attendus), "token": cf["token"],
                 "confirmation_id": cf["id"],

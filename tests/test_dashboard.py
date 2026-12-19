@@ -280,3 +280,27 @@ def test_tableau_clubs_trois_colonnes_et_statut_partiel(client):
     assert k["statut"] == "confirmee"
     assert sum(1 for t in k["attendus"] if t["saisi"] and not t["present"]) == 1
     assert sum(1 for t in k["attendus"] if not t["saisi"]) == 1
+
+
+def test_dashboard_liste_les_arbitres_et_correction_les_garde(client):
+    """Clément 2026-12-19 : noms des arbitres au tableau de bord ;
+    « ✎ Modifier » (sans clé arbitres) ne doit plus les effacer."""
+    from db import get_connection
+    data = client.get("/api/dashboard").get_json()
+    comp1 = next(c for c in data["competitions"] if c["id"] == 1)
+    club = comp1["clubs"][0]
+    cid = club["confirmation_id"]
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    conn.execute("INSERT INTO arbitre(confirmation_id, nom, prenom, club, niveau) "
+                 "VALUES (?, 'DURAND', 'Léa', 'Metz', 'regional_formation')", (cid,))
+    conn.commit(); conn.close()
+    k = next(c for c in client.get("/api/dashboard").get_json()["competitions"]
+             if c["id"] == 1)["clubs"][0]
+    assert k["arbitres"] == len(k["liste_arbitres"]) >= 1
+    a = next(a for a in k["liste_arbitres"] if a["nom"] == "DURAND")
+    assert a["prenom"] == "Léa" and a["niveau_label"] == "Régional en formation"
+    r = client.post(f"/api/dashboard/corriger/{cid}", json={"participations": []})
+    assert r.status_code == 200
+    k2 = next(c for c in client.get("/api/dashboard").get_json()["competitions"]
+              if c["id"] == 1)["clubs"][0]
+    assert any(a["nom"] == "DURAND" for a in k2["liste_arbitres"])

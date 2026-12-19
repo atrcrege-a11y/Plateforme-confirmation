@@ -112,7 +112,7 @@
       }
       return `<tr><td>${esc(t.nom)} ${esc(t.prenom)}</td><td>${esc(t.equipe||t.section||'—')}</td><td>${pres}</td>${champTd}</tr>`;
     }).join('');
-    cell.innerHTML = `<table class="sub"><thead><tr><th>Tireur</th><th>Équipe / section</th><th>Participation</th>${champTh}</tr></thead><tbody>${body}</tbody></table>`
+    cell.innerHTML = `<table class="sub"><thead><tr><th>Tireur</th><th>Équipe / section</th><th>Participation</th>${champTh}</tr></thead><tbody>${body}</tbody></table>${ARBS[confId] || ''}`
       + `<div style="margin:8px 0"><button onclick="enregistrerCorrection(${confId})" style="${BTN}">Enregistrer la correction</button>`
       + ` <button onclick="charger()" style="${BTN}">Annuler</button>`
       + ` <span id="corrmsg-${confId}" class="mut" style="margin-left:8px"></span></div>`;
@@ -130,7 +130,7 @@
     });
     const msg = document.getElementById('corrmsg-'+confId);
     msg.textContent = 'Enregistrement…';
-    const r = await fetch('/api/dashboard/corriger/'+confId, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({participations, arbitres: []})});
+    const r = await fetch('/api/dashboard/corriger/'+confId, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({participations})});
     if(r.ok){ charger(); }
     else { const e = await r.json().catch(()=>({})); msg.textContent = 'Erreur : ' + (e.error || r.status); }
   }
@@ -234,18 +234,27 @@
              }).join("")}</tbody>
            </table>`
         : '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>';
+      // Arbitres déclarés par le club (Clément, 2026-12-19)
+      const arbs = k.liste_arbitres || [];
+      const subArb = arbs.length
+        ? `<table class="sub" style="margin-top:10px">
+             <thead><tr><th>Arbitre</th><th>Niveau</th><th>Club de l'arbitre</th></tr></thead>
+             <tbody>${arbs.map(a => `<tr><td>${esc(a.nom)} ${esc(a.prenom)}</td><td>${esc(a.niveau_label || '—')}</td><td>${esc(a.club || '—')}</td></tr>`).join("")}</tbody>
+           </table>`
+        : (conf ? '<p class="mut" style="margin:10px 0 0">Aucun arbitre déclaré.</p>' : '');
+      ARBS[k.confirmation_id] = subArb;
       return `<tr class="clubrow" onclick="this.classList.toggle('open');this.nextElementSibling.classList.toggle('open')">
         <td><span class="caret">▸</span> ${esc(k.club)}</td>
         <td style="white-space:nowrap"><span class="badge ${stCls}" title="${stTitre}">${stLib}</span></td>
         <td style="text-align:center">${num(k.presents, 'ok')}</td>
         <td style="text-align:center">${num(nDes, 'ko')}</td>
         <td style="text-align:center">${num(nSans, 'warn')}</td>
-        <td style="text-align:center">${k.arbitres}</td>
+        <td style="text-align:center"${arbs.length ? ` title="${esc(arbs.map(a => `${a.nom} ${a.prenom} (${a.niveau_label})`).join('\n')).replace(/"/g, '&quot;')}"` : ''}>${k.arbitres}</td>
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
         <td onclick="event.stopPropagation()">${c.archivee ? '' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
           <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div></td>
       </tr>
-      <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
+      <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}${subArb}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
     }).join("");
     div.innerHTML = `
       <div class="head">
@@ -283,7 +292,7 @@
     return div;
   }
 
-  const CLUBS = {};
+  const CLUBS = {}, ARBS = {};
   async function envoyerLien(confId){
     const k = CLUBS[confId] || {}, msg = document.getElementById('lien-'+confId);
     if(!k.adresses || !k.adresses.length){ msg.textContent = "Aucune adresse : renseignez-la dans la page Clubs."; msg.style.color = "var(--err)"; return; }
