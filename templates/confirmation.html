@@ -28,6 +28,7 @@
       <div id="arbitres"></div>
     </div>
 
+    <div id="alerte" style="display:none"></div>
     <div id="err" class="err" style="display:none"></div>
     <button class="primary" id="btnConfirmer" onclick="confirmer()">Confirmer mes tireurs</button>
   </div>
@@ -144,7 +145,8 @@
       genres.forEach((g, i) => {
         const btn = document.createElement("button");
         btn.type = "button"; btn.className = "tab" + (i === 0 ? " active" : "");
-        btn.textContent = GENRE_LABEL[g] || g;
+        btn.dataset.genre = g;
+        btn.innerHTML = `${GENRE_LABEL[g] || g} <span class="tabcount"></span>`;
         btn.onclick = () => {
           bar.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
           btn.classList.add("active");
@@ -163,6 +165,45 @@
     }
 
     majArbitres();
+    majOnglets();
+  }
+
+  // Tireurs du club encore « Sans réponse », par genre (Clément, 2026-12-19)
+  function enAttente(){
+    return [...document.querySelectorAll(".qp")].filter(s => s.value === "attente")
+      .map(s => DATA.qualifies.find(q => q.id === +s.dataset.id)).filter(Boolean);
+  }
+  function majOnglets(){
+    const att = enAttente();
+    document.querySelectorAll(".tab[data-genre]").forEach(b => {
+      const g = b.dataset.genre, mes = DATA.qualifies.filter(q => q.mine && q.genre === g);
+      const n = att.filter(q => q.genre === g).length;
+      b.querySelector(".tabcount").innerHTML = !mes.length ? ""
+        : (n ? `<span class="badge warn">${n} à renseigner</span>` : '<span class="badge ok">✓ fait</span>');
+    });
+    document.getElementById("alerte").style.display = "none";
+  }
+  function allerOnglet(g){
+    const b = document.querySelector(`.tab[data-genre="${g}"]`); if(b) b.click();
+    document.getElementById("alerte").style.display = "none";
+    document.getElementById("qualifies").scrollIntoView({behavior: "smooth"});
+  }
+  function alerteSansReponse(att){
+    const parGenre = {};
+    att.forEach(q => (parGenre[q.genre || ""] = parGenre[q.genre || ""] || []).push(q));
+    const blocs = Object.entries(parGenre).map(([g, l]) =>
+      `<p style="margin:8px 0 2px"><b>${g ? (GENRE_LABEL[g] || g) : "Tireurs"}</b> : ${l.map(q => `${q.prenom} ${q.nom}`).join(", ")}</p>`).join("");
+    const g1 = Object.keys(parGenre).find(g => g);
+    const box = document.getElementById("alerte");
+    box.innerHTML = `<div class="card" style="border:1px solid var(--warn);background:var(--warnbg)">
+      <p style="margin:0;font-weight:600">⚠️ ${att.length > 1 ? `${att.length} de vos tireurs n'ont` : "1 de vos tireurs n'a"} pas de réponse</p>${blocs}
+      <p class="mut" style="margin:8px 0 0">${att.length > 1 ? "Ils resteront" : "Il restera"} « Sans réponse ». Vous pourrez revenir les renseigner avec le même lien jusqu'à la date limite.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+        ${g1 ? `<button class="btn" onclick="allerOnglet('${g1}')">Aller à l'onglet ${GENRE_LABEL[g1] || g1}</button>` : ""}
+        <button class="btn" onclick="confirmer(true)">Envoyer quand même</button>
+      </div></div>`;
+    box.style.display = "block";
+    box.scrollIntoView({behavior: "smooth", block: "center"});
   }
 
   function renderGroupes(box, liste, groupKey){
@@ -211,9 +252,10 @@
     const present = document.querySelector(`.qp[data-id="${id}"]`).value === "oui";
     document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => s.disabled = !present);
     majArbitres();
+    majOnglets();
   }
 
-  async function confirmer(){
+  async function confirmer(force){
     const err = document.getElementById("err"); err.style.display = "none";
     const parts = [];
     document.querySelectorAll(".qp").forEach(sel => {
@@ -238,6 +280,9 @@
       const v = Arbitres.valider(arbitres, nArb);
       if(!v.ok){ err.style.display="block"; err.textContent = v.errors.join("  "); return; }
     }
+    const att = enAttente();
+    if(att.length && force !== true){ alerteSansReponse(att); return; }
+    document.getElementById("alerte").style.display = "none";
     const r = await fetch(`/api/confirm/${TOKEN}`, {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({ participations: parts, arbitres })
