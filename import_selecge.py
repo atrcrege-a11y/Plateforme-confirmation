@@ -158,9 +158,13 @@ def _upsert_qualifie(conn, comp_id, club_id, q, stats):
     equipe = q.get("equipe")
     genre = q.get("genre")  # 'H' | 'D' | None (onglets H/D)
     rang_label = q.get("rang_label")  # 'CL NAT 24' / 'CL GE 3' (préfixe conservé)
+    # Le genre fait partie de l'identité : un club peut avoir « STRASBOURG 1 »
+    # en Hommes ET en Dames (noms d'équipes FFE). Sans lui, l'équipe Dames
+    # écrasait l'équipe Hommes. Une ligne ancienne sans genre reste reprise.
     row = conn.execute(
-        "SELECT id FROM qualifie WHERE competition_id=? AND club_id=? AND nom=? AND prenom=?",
-        (comp_id, club_id, nom, prenom),
+        "SELECT id FROM qualifie WHERE competition_id=? AND club_id=? AND nom=? AND prenom=?"
+        " AND (? IS NULL OR genre IS ? OR genre IS NULL) ORDER BY genre IS NULL LIMIT 1",
+        (comp_id, club_id, nom, prenom, genre, genre),
     ).fetchone()
     if row:
         conn.execute(
