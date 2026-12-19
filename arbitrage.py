@@ -10,6 +10,15 @@ NIVEAUX_ARBITRE = (
     "national_formation", "national", "international",
 )
 
+# Libellés affichés (mêmes que static/arbitres.js)
+NIVEAUX_LIBELLES = {
+    "regional_formation": "Régional en formation",
+    "regional": "Régional",
+    "national_formation": "National en formation",
+    "national": "National",
+    "international": "International",
+}
+
 SEUIL1_DEFAUT = 4
 SEUIL2_DEFAUT = 9
 STANDARD_PLAFOND = 2

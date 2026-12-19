@@ -74,7 +74,10 @@ def corriger_confirmation(confirmation_id):
     """
     data = request.get_json(silent=True) or {}
     participations = data.get("participations", [])
-    arbitres = data.get("arbitres", [])
+    # Clé « arbitres » absente → on garde les arbitres déclarés par le club
+    # (avant le 2026-12-19, « ✎ Modifier » envoyait [] et les effaçait).
+    remplacer_arbitres = "arbitres" in data
+    arbitres = data.get("arbitres") or []
     user = auth.utilisateur_courant()
     conn = get_connection()
     try:
@@ -116,7 +119,8 @@ def corriger_confirmation(confirmation_id):
                               else f"Champ '{key}' manquant pour un tireur confirmé")
 
         conn.execute("DELETE FROM participation_tireur WHERE confirmation_id = ?", (confirmation_id,))
-        conn.execute("DELETE FROM arbitre WHERE confirmation_id = ?", (confirmation_id,))
+        if remplacer_arbitres:
+            conn.execute("DELETE FROM arbitre WHERE confirmation_id = ?", (confirmation_id,))
         for p in participations:
             conn.execute(
                 "INSERT INTO participation_tireur"
@@ -145,7 +149,9 @@ def corriger_confirmation(confirmation_id):
             "statut": statut,
             "corrige_par": user["email"],
             "tireurs_enregistres": len(participations),
-            "arbitres_enregistres": len(arbitres),
+            "arbitres_enregistres": len(arbitres) if remplacer_arbitres else conn.execute(
+                "SELECT COUNT(*) FROM arbitre WHERE confirmation_id = ?", (confirmation_id,)
+            ).fetchone()[0],
         }), 200
     finally:
         conn.close()
