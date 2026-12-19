@@ -237,3 +237,13 @@ def test_reponse_confirmation_detaillee(client):
     confirme = next(t for t in res["tireurs"] if t["present"])
     assert confirme["nom"] == mine[0]["nom"] and confirme["taille_veste"] == "M"
     assert res["arbitres"] == [] and res["date_limite"] == data["competition"]["date_limite"]
+
+
+def test_page_alerte_tireurs_sans_reponse(client):
+    """Régression 19/12/2026 (test Soig) : valider depuis l'onglet Hommes envoyait tout
+    sans signaler les filles restées « Sans réponse ». La page compte les tireurs à
+    renseigner par onglet et alerte avant l'envoi."""
+    html = client.get("/c/tok-hd-chalons").get_data(as_text=True)
+    assert 'id="alerte"' in html and "function majOnglets" in html
+    assert "if(att.length && force !== true){ alerteSansReponse(att); return; }" in html
+    assert "Envoyer quand même" in html
