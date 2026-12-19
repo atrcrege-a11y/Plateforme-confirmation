@@ -247,7 +247,42 @@
     const res = await r.json();
     document.getElementById("app").style.display = "none";
     const done = document.getElementById("done"); done.style.display = "block";
-    done.innerHTML = `<div class="card"><div class="done-icon">✓</div><h1>Participations confirmées</h1><p class="mut">${res.tireurs_enregistres} tireur(s) · ${res.arbitres_enregistres} arbitre(s) enregistrés.</p><button class="btn" style="margin-top:10px" onclick="location.reload()">Modifier</button></div>`;
+    done.innerHTML = recapHTML(res);
+    window.scrollTo(0, 0);
+  }
+
+  function esc(s){ return (s==null?"":String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+  function pluriel(n, mot){ return `${n} ${mot}${n > 1 ? "s" : ""}`; }
+
+  // Écran de fin : détail de ce qui a été enregistré (Clément, 2026-12-19)
+  function recapHTML(res){
+    const ts = res.tireurs || [], arbs = res.arbitres || [];
+    const conf = ts.filter(t => t.present === true), des = ts.filter(t => t.present === false),
+          sans = ts.filter(t => t.present === null);
+    const extra = t => CHAMPS.filter(ch => t[ch.key]).map(ch => `${esc(ch.label)} ${esc(t[ch.key])}`).join(" · ");
+    const nom = t => `${esc(t.nom)} ${esc(t.prenom)}`;
+    const bloc = (titre, cls, liste) => liste.length ? `
+      <h3 style="margin:16px 0 6px;font-size:15px"><span class="badge ${cls}">${titre}</span> <span class="mut" style="font-weight:400">${liste.length}</span></h3>
+      <ul style="margin:0;padding-left:20px;line-height:1.7">${liste.map(t => `<li>${nom(t)}${extra(t) ? ` <span class="mut">— ${extra(t)}</span>` : ""}${t.equipe ? ` <span class="mut">(${esc(t.equipe)})</span>` : ""}</li>`).join("")}</ul>` : "";
+    const arbBloc = `<h3 style="margin:16px 0 6px;font-size:15px">Arbitres <span class="mut" style="font-weight:400">${arbs.length}</span></h3>` + (arbs.length
+      ? `<ul style="margin:0;padding-left:20px;line-height:1.7">${arbs.map(a => `<li>${esc(a.nom)} ${esc(a.prenom)}${a.niveau ? ` <span class="mut">— ${esc(a.niveau)}</span>` : ""}</li>`).join("")}</ul>`
+      : '<p class="mut" style="margin:0">Aucun arbitre déclaré.</p>');
+    const mail = (res.accuse_club && res.accuse_club.sent && (res.accuse_club.recipients || []).length)
+      ? `<p style="margin:16px 0 0">Un récapitulatif a été envoyé à <b>${res.accuse_club.recipients.map(esc).join(", ")}</b>.</p>` : "";
+    const limite = res.date_limite
+      ? `Vous pouvez revenir modifier vos réponses avec ce même lien jusqu'à la date limite : <b>${esc(dateFR(res.date_limite))}</b>.`
+      : "Vous pouvez revenir modifier vos réponses avec ce même lien.";
+    return `<div class="card">
+      <div class="done-icon">✓</div>
+      <h1>${res.modification ? "Modification enregistrée" : "Participations confirmées"}</h1>
+      <p class="mut" style="margin:4px 0 0">${esc(DATA.club.nom)} · ${esc(DATA.competition.nom)}</p>
+      <p style="margin:12px 0 0"><b>${pluriel(conf.length, "tireur confirmé")}</b>, ${pluriel(des.length, "désisté")}${sans.length ? `, ${sans.length} sans réponse` : ""} · ${pluriel(arbs.length, "arbitre")}.</p>
+      ${bloc("Confirmé", "ok", conf)}${bloc("Désisté", "ko", des)}${bloc("Sans réponse", "warn", sans)}
+      ${arbBloc}
+      ${mail}
+      <p style="margin:12px 0 0">${limite}</p>
+      <button class="btn" style="margin-top:14px" onclick="location.reload()">Modifier mes réponses</button>
+    </div>`;
   }
 
   charger();

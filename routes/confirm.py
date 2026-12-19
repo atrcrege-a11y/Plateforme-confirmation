@@ -110,7 +110,7 @@ def enregistrer_confirmation(token):
         # Modification = le club re-soumet une sélection DÉJÀ confirmée.
         est_modification = conf["statut"] == "confirmee"
         comp_id, club_id = conf["competition_id"], conf["club_id"]
-        comp = _row(conn, "SELECT categorie, nom, archivee, rappel FROM competition WHERE id = ?", (comp_id,))
+        comp = _row(conn, "SELECT categorie, nom, archivee, rappel, date_limite FROM competition WHERE id = ?", (comp_id,))
         if comp["archivee"]:
             abort(409, description="Compétition archivée : confirmation close")
         if not participations:
@@ -203,6 +203,10 @@ def enregistrer_confirmation(token):
             "modification": est_modification,
             "tireurs_enregistres": len(participations),
             "arbitres_enregistres": len(arbitres),
+            # Détail pour l'écran de fin côté club (Clément, 2026-12-19)
+            "tireurs": tireurs_detail,
+            "arbitres": arbitres_detail,
+            "date_limite": comp["date_limite"],
             "notification": {"dry_run": notif["dry_run"], "sent": notif["sent"]},
             "accuse_club": {"dry_run": accuse["dry_run"], "sent": accuse["sent"],
                             "recipients": accuse["recipients"]},

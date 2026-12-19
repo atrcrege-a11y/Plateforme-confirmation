@@ -221,3 +221,19 @@ def test_recap_club_inclut_les_tireurs_sans_reponse(client, monkeypatch):
         {"qualifie_id": mine[0]["id"], "present": True, "taille_veste": "M"}]})
     etats = {t["nom"]: t["present"] for t in vu["t"]}
     assert etats == {mine[0]["nom"]: True, mine[1]["nom"]: None}
+
+
+def test_reponse_confirmation_detaillee(client):
+    """Écran de fin club : la réponse donne le détail par tireur, les arbitres et la date limite."""
+    data = client.get("/api/c/tok-chalons").get_json()
+    mine = [q for q in data["qualifies"] if q["mine"]]
+    r = client.post("/api/confirm/tok-chalons", json={
+        "participations": [{"qualifie_id": mine[0]["id"], "present": True, "taille_veste": "M"},
+                           {"qualifie_id": mine[1]["id"], "present": False}]})
+    res = r.get_json()
+    assert r.status_code == 201
+    assert [t["present"] for t in res["tireurs"]].count(True) == 1
+    assert [t["present"] for t in res["tireurs"]].count(False) == 1
+    confirme = next(t for t in res["tireurs"] if t["present"])
+    assert confirme["nom"] == mine[0]["nom"] and confirme["taille_veste"] == "M"
+    assert res["arbitres"] == [] and res["date_limite"] == data["competition"]["date_limite"]
