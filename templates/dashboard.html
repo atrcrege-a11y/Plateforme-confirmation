@@ -208,6 +208,13 @@
     const attendusTotal = c.clubs.reduce((s,k) => s + (k.attendus_total || 0), 0);
     const rows = c.clubs.map(k => {
       const conf = k.statut === "confirmee";
+      // Décompte par tireur (Clément, 2026-12-19) : Confirmés / Désistés / Sans réponse
+      const ros = k.attendus || [];
+      const nDes = ros.filter(t => t.saisi && !t.present).length, nSans = ros.filter(t => !t.saisi).length;
+      const [stLib, stCls, stTitre] = !conf ? ["En attente", "warn", "Le club n'a pas encore validé"]
+        : (nSans ? ["Partiel", "info", `Validé, mais ${nSans} tireur(s) sans réponse`] : ["Répondu", "ok", "Tous les tireurs du club ont une réponse"]);
+      const COUL = {ok: "var(--ok)", ko: "var(--err)", warn: "var(--warn)"};
+      const num = (n, cls) => n ? `<b style="color:${COUL[cls]}">${n}</b>` : '<span class="mut">0</span>';
       CLUBS[k.confirmation_id] = {club: k.club, comp: c.nom, adresses: [k.email, k.email2].filter(Boolean)};
       const roster = k.attendus || [], champ = champFor(c.champs);
       ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
@@ -229,15 +236,16 @@
         : '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>';
       return `<tr class="clubrow" onclick="this.classList.toggle('open');this.nextElementSibling.classList.toggle('open')">
         <td><span class="caret">▸</span> ${esc(k.club)}</td>
-        <td style="white-space:nowrap"><span class="badge ${conf?'ok':'warn'}">${conf?'Confirmé':'En attente'}</span></td>
-        <td>${k.presents}/${k.attendus_total||0}</td>
-        <td>${k.arbitres}</td>
+        <td style="white-space:nowrap"><span class="badge ${stCls}" title="${stTitre}">${stLib}</span></td>
+        <td style="text-align:center">${num(k.presents, 'ok')}</td>
+        <td style="text-align:center">${num(nDes, 'ko')}</td>
+        <td style="text-align:center">${num(nSans, 'warn')}</td>
+        <td style="text-align:center">${k.arbitres}</td>
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
-        <td class="mut">${esc(k.confirme_par_email||'')}</td>
         <td onclick="event.stopPropagation()">${c.archivee ? '' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
           <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div></td>
       </tr>
-      <tr class="detail"><td colspan="7" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
+      <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
     }).join("");
     div.innerHTML = `
       <div class="head">
@@ -268,9 +276,10 @@
         </div>
       </details>
       <table>
-        <thead><tr><th>Club</th><th>Statut</th><th>Confirmés/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th><th>Lien club</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="7" class="mut">Aucun club.</td></tr>'}</tbody>
-      </table>`;
+        <thead><tr><th>Club</th><th>Statut</th><th style="text-align:center">Confirmés</th><th style="text-align:center">Désistés</th><th style="text-align:center">Sans réponse</th><th style="text-align:center">Arbitres</th><th>Validé le</th><th>Lien club</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" class="mut">Aucun club.</td></tr>'}</tbody>
+      </table>
+      <p class="mut" style="font-size:12px;margin:8px 0 0"><b>Répondu</b> : tous les tireurs du club ont une réponse · <b>Partiel</b> : le club a validé mais certains tireurs sont restés « Sans réponse » · <b>En attente</b> : le club n'a pas encore validé.</p>`;
     return div;
   }
 

@@ -264,3 +264,19 @@ def test_envoyer_lien_refuse_sans_session_et_archivee(client):
     client.post("/api/dashboard/archiver/1")
     assert client.post(f"/api/dashboard/envoyer-lien/{k['confirmation_id']}").status_code == 409
     assert client.post("/api/dashboard/envoyer-lien/99999").status_code == 404
+
+
+def test_tableau_clubs_trois_colonnes_et_statut_partiel(client):
+    """Tableau plus clair (19/12/2026) : Confirmés / Désistés / Sans réponse, statut Partiel,
+    plus de colonne « Par ». Les compteurs viennent de attendus[].saisi / present."""
+    html = client.get("/dashboard").get_data(as_text=True)
+    assert "<th style=\"text-align:center\">Sans réponse</th>" in html
+    assert '"Partiel"' in html and "<th>Par</th>" not in html
+    g = client.get("/api/c/tok-chalons").get_json()
+    mine = [q["id"] for q in g["qualifies"] if q["mine"]]
+    client.post("/api/confirm/tok-chalons", json={"participations": [{"qualifie_id": mine[0], "present": False}]})
+    comp1 = next(c for c in client.get("/api/dashboard").get_json()["competitions"] if c["id"] == 1)
+    k = next(k for k in comp1["clubs"] if k["token"] == "tok-chalons")
+    assert k["statut"] == "confirmee"
+    assert sum(1 for t in k["attendus"] if t["saisi"] and not t["present"]) == 1
+    assert sum(1 for t in k["attendus"] if not t["saisi"]) == 1
