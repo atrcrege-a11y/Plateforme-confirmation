@@ -215,3 +215,52 @@ def test_rappel_saisi_au_tableau_de_bord_visible_par_le_club(client):
     assert comp1["rappel"] == "2 places quota LREGE"
     assert client.get("/api/c/tok-chalons").get_json()["competition"]["rappel"] == "2 places quota LREGE"
     assert client.post("/api/dashboard/rappel/999", json={"rappel": "x"}).status_code == 404
+
+
+def _conf_id(client, token):
+    data = client.get("/api/dashboard").get_json()
+    for c in data["competitions"]:
+        for k in c["clubs"]:
+            if k["token"] == token:
+                return k
+    raise AssertionError(token)
+
+
+def test_envoyer_lien_au_club(client, monkeypatch):
+    """Bouton « Envoyer le lien » : mail au club avec son lien, date d'envoi gardée."""
+    import mailer
+    envois = []
+
+    def faux_envoi(dest, sujet, corps, html=None):
+        envois.append((dest, sujet, corps, html))
+        return {"sent": True, "dry_run": False, "recipients": dest, "subject": sujet, "error": None}
+
+    monkeypatch.setattr(mailer, "_envoyer", faux_envoi)
+    k = _conf_id(client, "tok-chalons")
+    assert k["lien_envoye_le"] is None
+    r = client.post(f"/api/dashboard/envoyer-lien/{k['confirmation_id']}")
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["sent"] is True
+    dest, sujet, corps, html = envois[0]
+    assert dest == [a for a in (k["email"], k["email2"]) if a]
+    assert "/c/tok-chalons" in corps and "/c/tok-chalons" in html
+    assert "Je valide mes tireurs ici" in html
+    k2 = _conf_id(client, "tok-chalons")
+    assert k2["lien_envoye_le"] and k2["lien_envoye_par"] == "admin@x.fr"
+
+
+def test_envoyer_lien_dry_run_ne_marque_pas(client):
+    k = _conf_id(client, "tok-chalons")
+    r = client.post(f"/api/dashboard/envoyer-lien/{k['confirmation_id']}")
+    assert r.status_code == 200 and r.get_json()["dry_run"] is True
+    assert _conf_id(client, "tok-chalons")["lien_envoye_le"] is None
+
+
+def test_envoyer_lien_refuse_sans_session_et_archivee(client):
+    import app as app_module
+    k = _conf_id(client, "tok-chalons")
+    anonyme = app_module.app.test_client()
+    assert anonyme.post(f"/api/dashboard/envoyer-lien/{k['confirmation_id']}").status_code in (401, 403)
+    client.post("/api/dashboard/archiver/1")
+    assert client.post(f"/api/dashboard/envoyer-lien/{k['confirmation_id']}").status_code == 409
+    assert client.post("/api/dashboard/envoyer-lien/99999").status_code == 404

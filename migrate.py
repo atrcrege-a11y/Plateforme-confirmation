@@ -2,7 +2,7 @@
 import os
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 9  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 10  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [

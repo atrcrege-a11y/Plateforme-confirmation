@@ -239,6 +239,33 @@ def construire_rappel_html(club_nom, competition_nom, date_limite, jours_restant
         '<p style="color:#5f6b76;font-size:12px">— Plateforme de confirmation LREGE</p></div>')
 
 
+def construire_invitation(club_nom, competition_nom, date_limite, lien, rappel=None):
+    """Envoi du lien au club depuis le tableau de bord (premier envoi ou renvoi)."""
+    sujet = f"[LREGE] Confirmez vos tireurs — {competition_nom}"
+    limite = f"Date limite : {_date_fr(date_limite)}.\n" if date_limite else ""
+    corps = (
+        f"Bonjour {club_nom},\n\n"
+        f"La sélection « {competition_nom} » est en ligne. Merci d'indiquer pour chacun "
+        f"de vos tireurs qualifiés s'il participe ou non.\n\n"
+        f"{limite}"
+        f"Je valide mes tireurs ici : {lien}\n{NOTE_REDIRECTION}\n"
+        + "\n".join(_rappel_texte(rappel)) +
+        f"\n\n— Plateforme de confirmation LREGE"
+    )
+    return sujet, corps
+
+
+def construire_invitation_html(club_nom, competition_nom, date_limite, lien, rappel=None):
+    limite = (f'<p>Date limite : {_esc(_date_fr(date_limite))}.</p>' if date_limite else "")
+    return (
+        '<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2328">'
+        f'<p>Bonjour {_esc(club_nom)},</p>'
+        f'<p>La sélection « {_esc(competition_nom)} » est en ligne. Merci d\'indiquer pour '
+        f'chacun de vos tireurs qualifiés s\'il participe ou non.</p>'
+        f'{limite}{_bouton(lien, "Je valide mes tireurs ici")}{_rappel_html(rappel)}'
+        '<p style="color:#5f6b76;font-size:12px">— Plateforme de confirmation LREGE</p></div>')
+
+
 def construire_accuse_club(competition_nom, club_nom, tireurs, arbitres, modification=False,
                            lien=None, rappel=None):
     """Accusé envoyé AU CLUB après validation/modification, avec le détail confirmé."""
@@ -412,3 +439,17 @@ def notifier_rappel_club(club_email, club_nom, competition_nom,
     html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien,
                                   rappel=rappel)
     return _envoyer(_adresses(club_email), sujet, corps, html)
+
+
+def notifier_invitation_club(club_email, club_nom, competition_nom, date_limite, lien,
+                             rappel=None):
+    """Envoie au club (mail principal + secondaire) son lien de confirmation."""
+    adresses = _adresses(club_email)
+    if not adresses:
+        return {"sent": False, "dry_run": False, "recipients": [],
+                "subject": None, "error": "Aucune adresse pour ce club"}
+    sujet, corps = construire_invitation(club_nom, competition_nom, date_limite, lien,
+                                         rappel=rappel)
+    html = construire_invitation_html(club_nom, competition_nom, date_limite, lien,
+                                      rappel=rappel)
+    return _envoyer(adresses, sujet, corps, html)

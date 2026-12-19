@@ -208,6 +208,7 @@
     const attendusTotal = c.clubs.reduce((s,k) => s + (k.attendus_total || 0), 0);
     const rows = c.clubs.map(k => {
       const conf = k.statut === "confirmee";
+      CLUBS[k.confirmation_id] = {club: k.club, comp: c.nom, adresses: [k.email, k.email2].filter(Boolean)};
       const roster = k.attendus || [], champ = champFor(c.champs);
       ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
       const sub = roster.length
@@ -228,13 +229,15 @@
         : '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>';
       return `<tr class="clubrow" onclick="this.classList.toggle('open');this.nextElementSibling.classList.toggle('open')">
         <td><span class="caret">▸</span> ${esc(k.club)}</td>
-        <td><span class="badge ${conf?'ok':'warn'}">${conf?'Confirmé':'En attente'}</span></td>
+        <td style="white-space:nowrap"><span class="badge ${conf?'ok':'warn'}">${conf?'Confirmé':'En attente'}</span></td>
         <td>${k.presents}/${k.attendus_total||0}</td>
         <td>${k.arbitres}</td>
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
         <td class="mut">${esc(k.confirme_par_email||'')}</td>
+        <td onclick="event.stopPropagation()">${c.archivee ? '' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
+          <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div></td>
       </tr>
-      <tr class="detail"><td colspan="6" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
+      <tr class="detail"><td colspan="7" id="det-${k.confirmation_id}">${sub}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
     }).join("");
     div.innerHTML = `
       <div class="head">
@@ -265,10 +268,23 @@
         </div>
       </details>
       <table>
-        <thead><tr><th>Club</th><th>Statut</th><th>Confirmés/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="6" class="mut">Aucun club.</td></tr>'}</tbody>
+        <thead><tr><th>Club</th><th>Statut</th><th>Confirmés/attendus</th><th>Arbitres</th><th>Confirmé le</th><th>Par</th><th>Lien club</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="7" class="mut">Aucun club.</td></tr>'}</tbody>
       </table>`;
     return div;
+  }
+
+  const CLUBS = {};
+  async function envoyerLien(confId){
+    const k = CLUBS[confId] || {}, msg = document.getElementById('lien-'+confId);
+    if(!k.adresses || !k.adresses.length){ msg.textContent = "Aucune adresse : renseignez-la dans la page Clubs."; msg.style.color = "var(--err)"; return; }
+    if(!confirm(`Envoyer le lien de « ${k.comp} » à ${k.club} ?\n\nDestinataires : ${k.adresses.join(', ')}`)) return;
+    msg.textContent = "Envoi…"; msg.style.color = "";
+    const r = await fetch('/api/dashboard/envoyer-lien/'+confId, {method: 'POST'});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok){ msg.textContent = d.error || "Erreur d'envoi"; msg.style.color = "var(--err)"; return; }
+    msg.textContent = d.dry_run ? "Mail non configuré : rien n'est parti" : 'Envoyé le ' + dateFR(d.lien_envoye_le);
+    msg.style.color = d.dry_run ? "var(--err)" : "var(--ok)";
   }
 
   charger();

@@ -151,6 +151,54 @@ def corriger_confirmation(confirmation_id):
         conn.close()
 
 
+@bp.route("/api/dashboard/envoyer-lien/<int:confirmation_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def envoyer_lien(confirmation_id):
+    """Envoie au club son lien de confirmation (mail principal + secondaire).
+
+    Rien n'est envoyé automatiquement : l'envoi se fait club par club, à la
+    demande du secrétariat (Clément, 2026-12-19). La date du dernier envoi
+    réussi est gardée pour l'affichage.
+    """
+    from clubs import destinataires
+    from rappels import base_url
+    from mailer import notifier_invitation_club
+    conn = get_connection()
+    try:
+        r = conn.execute(
+            "SELECT cf.token, cl.nom AS club_nom, cl.email, cl.email2, "
+            "       co.nom AS comp_nom, co.date_limite, co.rappel, co.archivee "
+            "FROM confirmation cf JOIN club cl ON cl.id = cf.club_id "
+            "JOIN competition co ON co.id = cf.competition_id WHERE cf.id = ?",
+            (confirmation_id,),
+        ).fetchone()
+        if r is None:
+            abort(404, description="Confirmation inconnue")
+        if r["archivee"]:
+            return jsonify({"error": "Compétition archivée : restaurez-la pour envoyer le lien"}), 409
+        adresses = destinataires(r["email"], r["email2"])
+        if not adresses:
+            return jsonify({"error": "Aucune adresse mail pour ce club (page Clubs)"}), 400
+        lien = f"{base_url()}/c/{r['token']}"
+        res = notifier_invitation_club(adresses, r["club_nom"], r["comp_nom"],
+                                       r["date_limite"], lien, rappel=r["rappel"])
+        if not res["sent"] and not res["dry_run"]:
+            return jsonify({"error": f"Échec de l'envoi : {res['error']}",
+                            "destinataires": adresses}), 502
+        if res["dry_run"]:  # SMTP non configuré (local/tests) : rien n'est parti
+            return jsonify({"sent": False, "dry_run": True, "destinataires": adresses})
+        quand = datetime.datetime.now().isoformat(timespec="seconds")
+        par = auth.utilisateur_courant()["email"]
+        conn.execute("UPDATE confirmation SET lien_envoye_le=?, lien_envoye_par=? WHERE id=?",
+                     (quand, par, confirmation_id))
+        conn.commit()
+        return jsonify({"sent": True, "dry_run": False,
+                        "destinataires": adresses, "lien_envoye_le": quand,
+                        "lien_envoye_par": par})
+    finally:
+        conn.close()
+
+
 # ── Archivage / purge ─────────────────────────────────────────────
 
 @bp.route("/api/dashboard/rappel/<int:comp_id>", methods=["POST"])
