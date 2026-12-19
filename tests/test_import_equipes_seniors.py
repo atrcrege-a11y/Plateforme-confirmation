@@ -91,3 +91,23 @@ def test_division_visible_dans_mail(client):
     assert "N1 — Hommes" in html
     assert "N3 FFE — Hommes" in html
     assert "GE Sabre 1" in html
+
+
+def test_meme_nom_equipe_hommes_et_dames_meme_club(client):
+    """Régression : « STRASBOURG 1 » en Hommes ET en Dames = 2 équipes distinctes."""
+    p = _payload_seniors()
+    p["qualifies"] = [
+        {"nom": "STRASBOURG 1", "prenom": "", "club": "Strasbourg", "section": "N1",
+         "rang": 3, "equipe": "N1 — Hommes", "genre": "H"},
+        {"nom": "STRASBOURG 1", "prenom": "", "club": "Strasbourg", "section": "N2",
+         "rang": 12, "equipe": "N2 — Dames", "genre": "D"},
+    ]
+    r = client.post(f"/api/import/{TOKEN}", json=p)
+    assert r.status_code == 201, r.get_data(as_text=True)
+    assert r.get_json()["qualifies_crees"] == 2
+    # Ré-import : mise à jour, pas de doublon
+    r = client.post(f"/api/import/{TOKEN}", json=p)
+    assert r.get_json()["qualifies_crees"] == 0
+    conn = get_connection(os.environ["PLATEFORME_DB"])
+    rows = conn.execute("SELECT genre, section FROM qualifie ORDER BY genre").fetchall()
+    assert [(x["genre"], x["section"]) for x in rows] == [("D", "N2"), ("H", "N1")]
