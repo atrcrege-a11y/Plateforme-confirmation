@@ -8,6 +8,12 @@ from email.message import EmailMessage
 RECIPIENTS_DEFAUT = "atrcrege@gmail.com,thomas.ducourant@gmail.com"
 
 
+def lien_dashboard():
+    """Adresse du tableau de bord secrétariat (BASE_URL + /dashboard)."""
+    base = os.environ.get("BASE_URL", "http://127.0.0.1:5002").rstrip("/")
+    return f"{base}/dashboard"
+
+
 def _recipients():
     raw = os.environ.get("NOTIF_RECIPIENTS", RECIPIENTS_DEFAUT)
     return [a.strip() for a in raw.split(",") if a.strip()]
@@ -73,7 +79,8 @@ def construire_message(competition_nom, club_nom, tireurs, arbitres, modificatio
     lignes += [f"- {(a.get('prenom', '') + ' ' + a.get('nom', '')).strip()}"
                f" ({a.get('club', '')}, {a.get('niveau', '')})"
                for a in arbitres] or ["- (aucun)"]
-    lignes += ["", "— Plateforme de confirmation LREGE"]
+    lignes += ["", f"Voir sur la plateforme : {lien_dashboard()}",
+               "", "— Plateforme de confirmation LREGE"]
     return sujet, "\n".join(lignes)
 
 
@@ -120,7 +127,8 @@ def _bouton(lien, texte):
 
 
 def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
-                            intro=None, badge_texte="Confirmé", lien=None, rappel=None):
+                            intro=None, badge_texte="Confirmé", lien=None, rappel=None,
+                            lien_texte="Modifier mes tireurs ici"):
     OK_BG, OK = "#e9f5ee", "#2f7d4f"
     KO_BG, KO = "#f6e4e3", "#b3261e"
     WARN_BG, WARN = "#fdf1d8", "#8a5a00"
@@ -199,7 +207,7 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f' · <b style="color:{TXT}">{len(arbitres)}</b> arbitre(s)</p>'
         f'{intro_html}{alerte}'
         f'{table}{arb}{_rappel_html(rappel)}'
-        f'{_bouton(lien, "Modifier mes tireurs ici") if lien else ""}'
+        f'{_bouton(lien, lien_texte) if lien else ""}'
         f'<p style="margin:14px 0 0;color:{MUT};font-size:12px">'
         f'— Plateforme de confirmation LREGE</p>'
         f'</div></div>')
@@ -292,9 +300,27 @@ def construire_creation_selection(comp, resume):
         "",
         "Les clubs vont pouvoir confirmer leur participation via leur lien.",
         "",
+        f"Voir sur la plateforme : {lien_dashboard()}",
+        "",
         "— Plateforme de confirmation LREGE",
     ]
     return sujet, "\n".join(lignes)
+
+
+def construire_creation_selection_html(comp, resume):
+    """Version HTML : mêmes informations + lien cliquable vers le tableau de bord."""
+    lignes = construire_creation_selection(comp, resume)[1].split("\n")
+    corps = "".join(f'<p style="margin:4px 0">{_esc(l)}</p>' if l else ""
+                    for l in lignes if not l.startswith("Voir sur la plateforme")
+                    and not l.startswith("— "))
+    return (
+        '<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;'
+        'color:#1f2328;background:#f4f4f2;padding:16px">'
+        '<div style="max-width:640px;margin:0 auto;border:1px solid #e0ddd5;'
+        'border-radius:12px;padding:16px 20px;background:#fff;font-size:14px">'
+        f'{corps}{_bouton(lien_dashboard(), "Voir sur la plateforme")}'
+        '<p style="margin:14px 0 0;color:#5f6b76;font-size:12px">'
+        '— Plateforme de confirmation LREGE</p></div></div>')
 
 
 def _envoyer(recipients, sujet, corps, html=None):
@@ -332,7 +358,9 @@ def notifier_confirmation(competition_nom, club_nom, tireurs, arbitres, modifica
     intro = "⚠️ Sélection MODIFIÉE par le club." if modification else None
     badge = "Modifié" if modification else "Confirmé"
     html = construire_message_html(competition_nom, club_nom, tireurs, arbitres,
-                                   intro=intro, badge_texte=badge)
+                                   intro=intro, badge_texte=badge,
+                                   lien=lien_dashboard(),
+                                   lien_texte="Voir sur la plateforme")
     return _envoyer(_recipients(), sujet, corps, html)
 
 
@@ -373,7 +401,8 @@ def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitre
 def notifier_creation_selection(comp, resume):
     """Prévient le secrétariat (+ thomas) qu'une nouvelle sélection a été importée."""
     sujet, corps = construire_creation_selection(comp, resume)
-    return _envoyer(_recipients(), sujet, corps)
+    return _envoyer(_recipients(), sujet, corps,
+                    construire_creation_selection_html(comp, resume))
 
 
 def notifier_rappel_club(club_email, club_nom, competition_nom,

@@ -255,3 +255,24 @@ def test_mention_redirection_dans_les_mails_club():
     assert "Avertissement de redirection" in mailer.construire_rappel("X", "C", "2027-01-15", 3, lien)[1]
     assert "Avertissement de redirection" in mailer.construire_rappel_html("X", "C", "2027-01-15", 3, lien)
     assert "Avertissement de redirection" not in mailer.construire_message_html("C", "X", TIREURS, [])
+
+
+def test_mails_secretariat_contiennent_lien_plateforme(monkeypatch):
+    monkeypatch.setenv("BASE_URL", "https://exemple.test/")
+    lien = "https://exemple.test/dashboard"
+    # confirmation / modification d'un club
+    _, corps = mailer.construire_message("CDF", "CE X", TIREURS, ARBITRES)
+    assert lien in corps
+    envoyes = []
+    monkeypatch.setattr(mailer, "_envoyer",
+                        lambda r, s, c, h=None: envoyes.append((c, h)) or {"sent": True})
+    mailer.notifier_confirmation("CDF", "CE X", TIREURS, ARBITRES)
+    corps, html = envoyes[-1]
+    assert lien in corps
+    assert f'href="{lien}"' in html and "Voir sur la plateforme" in html
+    assert "Modifier mes tireurs ici" not in html
+    # nouvelle sélection importée
+    mailer.notifier_creation_selection({"nom": "1/4 Finale"}, {"clubs": 2, "qualifies_recus": 5})
+    corps, html = envoyes[-1]
+    assert lien in corps
+    assert f'href="{lien}"' in html and "1/4 Finale" in html
