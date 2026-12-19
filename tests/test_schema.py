@@ -126,3 +126,33 @@ def test_niveaux_officiels_acceptes(db_path):
         assert conn.execute("SELECT COUNT(*) FROM arbitre").fetchone()[0] == 5
     finally:
         conn.close()
+
+
+def _colonnes(path, table):
+    conn = get_connection(path)
+    try:
+        return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("version_depart", [9, 10])
+def test_migration_colonnes_lien_envoye(tmp_path, version_depart):
+    """Régression 19/12/2026 : une base v9 (ou marquée v10 sans les colonnes)
+    doit recevoir lien_envoye_le / lien_envoye_par après migrate()."""
+    import subprocess
+    db = str(tmp_path / "v9.db")
+    schema_v9 = subprocess.run(["git", "show", "93d3e31:schema.sql"], capture_output=True,
+                               text=True, cwd=os.path.dirname(migrate.__file__))
+    if schema_v9.returncode != 0:
+        pytest.skip("historique git indisponible")
+    conn = get_connection(db)
+    conn.executescript(schema_v9.stdout)
+    conn.execute(f"PRAGMA user_version = {version_depart}")
+    conn.commit()
+    conn.close()
+    assert "lien_envoye_le" not in _colonnes(db, "confirmation")
+    assert migrate.migrate(db) == migrate.SCHEMA_VERSION
+    cols = _colonnes(db, "confirmation")
+    assert "lien_envoye_le" in cols and "lien_envoye_par" in cols
+    assert migrate.migrate(db) == migrate.SCHEMA_VERSION  # rejouable sans erreur

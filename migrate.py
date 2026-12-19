@@ -1,8 +1,9 @@
 """migrate.py — Création / migration de la base SQLite."""
 import os
+import re
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 10  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 11  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -47,7 +48,29 @@ MIGRATIONS = {
         " JOIN competition co ON co.id = q.competition_id "
         " WHERE co.arme IS NOT NULL AND co.arme <> ''",
     ],
+    10: [  # envoi du lien au club depuis le tableau de bord (Clément, 2026-12-19)
+        "ALTER TABLE confirmation ADD COLUMN lien_envoye_le TEXT",
+        "ALTER TABLE confirmation ADD COLUMN lien_envoye_par TEXT",
+    ],
+    # 11 : la v10 avait été publiée sans sa migration (bases marquées 10 sans les
+    # colonnes) : on rejoue les mêmes ajouts, ignorés si la colonne existe déjà.
+    11: [
+        "ALTER TABLE confirmation ADD COLUMN lien_envoye_le TEXT",
+        "ALTER TABLE confirmation ADD COLUMN lien_envoye_par TEXT",
+    ],
 }
+
+_ADD_COL = re.compile(r"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)", re.IGNORECASE)
+
+
+def _executer(conn, stmt):
+    """Exécute une instruction de migration ; un ajout de colonne déjà présente est ignoré."""
+    m = _ADD_COL.match(stmt)
+    if m:
+        table, col = m.groups()
+        if col in [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]:
+            return
+    conn.execute(stmt)
 
 
 def _apply_base_schema(conn):
@@ -66,7 +89,7 @@ def migrate(db_path=None):
         for version in sorted(MIGRATIONS):
             if version > current:
                 for stmt in MIGRATIONS[version]:
-                    conn.execute(stmt)
+                    _executer(conn, stmt)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
         return conn.execute("PRAGMA user_version").fetchone()[0]
