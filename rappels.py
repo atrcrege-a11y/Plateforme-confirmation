@@ -38,7 +38,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
     date_limite, jours_restants.
     """
     rows = conn.execute(
-        "SELECT cf.token, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
+        "SELECT cf.id, cf.token, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
         "       co.nom AS competition_nom, co.date_limite, co.rappel "
         "FROM confirmation cf "
         "JOIN club cl ON cl.id = cf.club_id "
@@ -55,6 +55,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
         restants = (limite - today).days
         if restants in jours:
             cibles.append({
+                "id": r["id"],
                 "token": r["token"],
                 "club_nom": r["club_nom"],
                 "club_email": destinataires(r["club_email"], r["club_email2"]),
@@ -71,11 +72,20 @@ def envoyer_rappels(conn, today=None, url=None):
     today = today or datetime.date.today()
     url = (url or base_url()).rstrip("/")
     resultats = []
+    from evenement import confirmations_liees
+    deja = set()  # confirmations déjà couvertes par un mail commun aujourd'hui
     for c in clubs_a_relancer(conn, today):
+        if c["id"] in deja:
+            continue
+        # Indiv + équipes du même événement encore en attente : un seul mail,
+        # un seul lien (la page regroupe les deux).
+        autres = confirmations_liees(conn, c["id"], statut="en_attente")
+        deja.update(a["id"] for a in autres)
         lien = f"{url}/c/{c['token']}"
         notif = notifier_rappel_club(
             c["club_email"], c["club_nom"], c["competition_nom"],
-            c["date_limite"], c["jours_restants"], lien, rappel=c["rappel"])
+            c["date_limite"], c["jours_restants"], lien, rappel=c["rappel"],
+            autres=autres)
         resultats.append({**c, "lien": lien,
                           "sent": notif["sent"], "dry_run": notif["dry_run"],
                           "error": notif["error"]})

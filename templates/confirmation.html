@@ -6,31 +6,11 @@
 <div class="wrap narrow">
   <div id="loading" class="card mut">Chargement…</div>
   <div id="app" style="display:none">
-    <div class="card">
-      <div class="head">
-        <div>
-          <h1 id="compNom"></h1>
-          <p class="mut" id="compMeta"></p>
-          <p class="mut" id="clubNom"></p>
-        </div>
-        <span class="badge" id="statut"></span>
-      </div>
-      <p class="mut" id="cloison" style="margin:10px 0 0"></p>
-      <div id="rappel" style="display:none;margin:12px 0 0;padding:10px 12px;border-radius:9px;background:var(--infobg);font-size:14px">
-        <b>Rappel quotas et critères</b><div id="rappelTxt" style="white-space:pre-wrap;margin-top:4px"></div>
-      </div>
-    </div>
-
-    <div class="card"><div id="qualifies"></div></div>
-
-    <div class="card" id="arbitrageCard">
-      <p style="font-weight:600;margin:0 0 6px">Arbitres <span class="mut" id="arbReq"></span></p>
-      <div id="arbitres"></div>
-    </div>
-
+    <div class="card" id="intro" style="display:none"></div>
+    <div id="blocs"></div>
     <div id="alerte" style="display:none"></div>
     <div id="err" class="err" style="display:none"></div>
-    <button class="primary" id="btnConfirmer" onclick="confirmer()">Confirmer mes tireurs</button>
+    <button class="primary" id="btnConfirmer">Confirmer mes tireurs</button>
   </div>
 
   <div id="done" style="display:none"></div>
@@ -40,296 +20,395 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='arbitres.js') }}"></script>
 <script>
+  // Une page = une ou plusieurs sélections du même événement (individuel +
+  // équipes, Clément 2026-12-21, option 2). Chaque sélection garde son lien et
+  // son enregistrement ; le club valide une seule fois pour toutes.
   const TOKEN = "{{ token }}";
-  let DATA = null, CHAMPS = [];
+  const GENRE_LABEL = { H: "Hommes", D: "Dames" };
+  const FORMAT_LABEL = { individuel: "Individuel", equipe: "Équipes" };
+  const STATUT_AUTRE = {confirme: ["Confirmé", "ok"], desiste: ["Désisté", "ko"], sans_reponse: ["Sans réponse", "warn"]};
+  let BLOCS = [];
 
   // Colonne Participation assez large pour « Sans réponse », même avec un zoom élevé
   function cols(n){ return "56px minmax(0,1fr) minmax(150px,max-content)" + " minmax(110px,max-content)".repeat(n); }
-  const STATUT_AUTRE = {confirme: ["Confirmé", "ok"], desiste: ["Désisté", "ko"], sans_reponse: ["Sans réponse", "warn"]};
-  // Miroir de arbitrage.py : STANDARD seuils (plafond 2), MASTER 1 dès 1 tireur, NONE 0.
-  function arbitresRequis(n){
-    const a = DATA.arbitrage, t = a.type_arbitrage || "none";
-    if(!a.arbitres_requis || t === "none" || n <= 0) return 0;
-    if(t === "master") return 1;
-    if(t === "standard") return n < (a.seuil1 ?? 4) ? 0 : (n < (a.seuil2 ?? 9) ? 1 : 2);
-    return 0;
-  }
-  function nbConfirmes(){ return [...document.querySelectorAll(".qp")].filter(s => s.value === "oui").length; }
-  // Arbitres : obligatoires selon les tireurs confirmés (standard : dès seuil1 = 4),
-  // facultatifs mais possibles en dessous (Clément, 2026-12-18).
-  let EXTRA = null;  // nb d'arbitres facultatifs ajoutés par le club
-  function arbitrageActif(){
-    const a = DATA.arbitrage; return !!a.arbitres_requis && (a.type_arbitrage || "none") !== "none";
-  }
-  function majArbitres(){
-    const conf = nbConfirmes(), n = arbitresRequis(conf);
-    const card = document.getElementById("arbitrageCard"), box = document.getElementById("arbitres");
-    if(!arbitrageActif() || conf === 0){ card.style.display = "none"; box.innerHTML = ""; return n; }
-    if(EXTRA === null) EXTRA = Math.max(0, (DATA.arbitres || []).length - n);
-    const total = n + EXTRA;
-    const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : (DATA.arbitres || []);
-    card.style.display = "block";
-    const seuil = DATA.arbitrage.seuil1 ?? 4;
-    document.getElementById("arbReq").textContent = n > 0
-      ? `(${n} obligatoire${n > 1 ? "s" : ""}, selon vos tireurs confirmés)`
-      : (DATA.arbitrage.type_arbitrage === "standard"
-          ? `(facultatif : obligatoire à partir de ${seuil} tireurs confirmés)` : "(facultatif)");
-    if(box.querySelectorAll("fieldset.arbitre-box").length !== total || box.dataset.n !== String(n)){
-      if(total > 0) Arbitres.render(box, total, deja); else box.innerHTML = "";
-      box.dataset.n = String(n);
-      box.querySelectorAll("fieldset.arbitre-box").forEach((fs, i) => {
-        if(i >= n) fs.querySelector("legend").textContent = `Arbitre ${i + 1} (facultatif)`;
-      });
-      const btns = document.createElement("div");
-      btns.style.cssText = "display:flex;gap:8px;margin-top:8px";
-      btns.innerHTML = `<button type="button" class="btn" onclick="EXTRA++; majArbitres()">+ Ajouter un arbitre${n > 0 ? " supplémentaire" : ""}</button>` +
-        (EXTRA > 0 ? `<button type="button" class="btn" onclick="EXTRA--; majArbitres()">Retirer le dernier</button>` : "");
-      box.appendChild(btns);
-    }
-    return n;
-  }
-  // Arbitres à envoyer : les obligatoires + les facultatifs remplis (même partiellement, pour signaler l'oubli)
-  function arbitresSaisis(n){
-    const liste = Arbitres.collect(document.getElementById("arbitres"));
-    return liste.filter((a, i) => i < n || a.nom || a.prenom || a.club || a.niveau);
-  }
-  function opt(v, sel){ return `<option value="${v}" ${v===sel?"selected":""}>${v}</option>`; }
+  function opt(v, sel){ return `<option value="${esc(v)}" ${v===sel?"selected":""}>${esc(v)}</option>`; }
   // Date ISO -> français JJ/MM/AAAA (+ HH:MM si présent) ; inchangé sinon
   function dateFR(s){ const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(s||""); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]?" "+m[4]:""}` : (s||""); }
+  function esc(s){ return (s==null?"":String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+  function pluriel(n, mot){ return `${n} ${mot}${n > 1 ? "s" : ""}`; }
 
-  async function charger(){
-    const r = await fetch(`/api/c/${TOKEN}`);
-    if(r.status === 404){ document.getElementById("loading").textContent = "Lien invalide ou expiré."; return; }
-    DATA = await r.json();
-    CHAMPS = DATA.competition.champs || [];
-    if(DATA.competition.rappel){
-      document.getElementById("rappelTxt").textContent = DATA.competition.rappel;
-      document.getElementById("rappel").style.display = "block";
+  function creerBloc(DATA, token, multi){
+    const CHAMPS = DATA.competition.champs || [];
+    const root = document.createElement("section");
+    root.className = "bloc";
+    root.innerHTML = `
+      <div class="card">
+        <div class="head">
+          <div>
+            ${multi ? `<p class="mut" style="margin:0 0 2px;font-weight:600;text-transform:uppercase;font-size:12px;letter-spacing:.04em">${esc(FORMAT_LABEL[DATA.competition.format] || "")}</p>` : ""}
+            <h1 class="compNom"></h1>
+            <p class="mut compMeta"></p>
+            <p class="mut clubNom"></p>
+          </div>
+          <span class="badge statut"></span>
+        </div>
+        <p class="mut cloison" style="margin:10px 0 0"></p>
+        <div class="rappel" style="display:none;margin:12px 0 0;padding:10px 12px;border-radius:9px;background:var(--infobg);font-size:14px">
+          <b>Rappel quotas et critères</b><div class="rappelTxt" style="white-space:pre-wrap;margin-top:4px"></div>
+        </div>
+      </div>
+      <div class="card"><div class="qualifies"></div></div>
+      <div class="card arbitrageCard">
+        <p style="font-weight:600;margin:0 0 6px">Arbitres <span class="mut arbReq"></span></p>
+        <div class="arbitres"></div>
+      </div>`;
+    const $ = sel => root.querySelector(sel);
+    const $$ = sel => [...root.querySelectorAll(sel)];
+    const nomComp = DATA.competition.nom;
+
+    // Miroir de arbitrage.py : STANDARD seuils (plafond 2), MASTER 1 dès 1 tireur, NONE 0.
+    function arbitresRequis(n){
+      const a = DATA.arbitrage, t = a.type_arbitrage || "none";
+      if(!a.arbitres_requis || t === "none" || n <= 0) return 0;
+      if(t === "master") return 1;
+      if(t === "standard") return n < (a.seuil1 ?? 4) ? 0 : (n < (a.seuil2 ?? 9) ? 1 : 2);
+      return 0;
     }
-    document.getElementById("loading").style.display = "none";
-    document.getElementById("app").style.display = "block";
-    rendu();
-    if(DATA.archivee) lectureSeule();
-  }
+    function nbConfirmes(){ return $$(".qp").filter(s => s.value === "oui").length; }
+    // Arbitres : obligatoires selon les tireurs confirmés (standard : dès seuil1 = 4),
+    // facultatifs mais possibles en dessous (Clément, 2026-12-18).
+    let EXTRA = null;  // nb d'arbitres facultatifs ajoutés par le club
+    function arbitrageActif(){
+      const a = DATA.arbitrage; return !!a.arbitres_requis && (a.type_arbitrage || "none") !== "none";
+    }
+    function majArbitres(){
+      const conf = nbConfirmes(), n = arbitresRequis(conf);
+      const card = $(".arbitrageCard"), box = $(".arbitres");
+      if(!arbitrageActif() || conf === 0){ card.style.display = "none"; box.innerHTML = ""; return n; }
+      if(EXTRA === null) EXTRA = Math.max(0, (DATA.arbitres || []).length - n);
+      const total = n + EXTRA;
+      const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : (DATA.arbitres || []);
+      card.style.display = "block";
+      const seuil = DATA.arbitrage.seuil1 ?? 4;
+      $(".arbReq").textContent = n > 0
+        ? `(${n} obligatoire${n > 1 ? "s" : ""}, selon vos tireurs confirmés)`
+        : (DATA.arbitrage.type_arbitrage === "standard"
+            ? `(facultatif : obligatoire à partir de ${seuil} tireurs confirmés)` : "(facultatif)");
+      if(box.querySelectorAll("fieldset.arbitre-box").length !== total || box.dataset.n !== String(n)){
+        if(total > 0) Arbitres.render(box, total, deja); else box.innerHTML = "";
+        box.dataset.n = String(n);
+        box.querySelectorAll("fieldset.arbitre-box").forEach((fs, i) => {
+          if(i >= n) fs.querySelector("legend").textContent = `Arbitre ${i + 1} (facultatif)`;
+        });
+        const btns = document.createElement("div");
+        btns.style.cssText = "display:flex;gap:8px;margin-top:8px";
+        const plus = document.createElement("button");
+        plus.type = "button"; plus.className = "btn";
+        plus.textContent = `+ Ajouter un arbitre${n > 0 ? " supplémentaire" : ""}`;
+        plus.addEventListener("click", () => { EXTRA++; majArbitres(); });
+        btns.appendChild(plus);
+        if(EXTRA > 0){
+          const moins = document.createElement("button");
+          moins.type = "button"; moins.className = "btn"; moins.textContent = "Retirer le dernier";
+          moins.addEventListener("click", () => { EXTRA--; majArbitres(); });
+          btns.appendChild(moins);
+        }
+        box.appendChild(btns);
+      }
+      return n;
+    }
+    // Arbitres à envoyer : les obligatoires + les facultatifs remplis (même partiellement, pour signaler l'oubli)
+    function arbitresSaisis(n){
+      return Arbitres.collect($(".arbitres")).filter((a, i) => i < n || a.nom || a.prenom || a.club || a.niveau);
+    }
 
-  // Compétition archivée : consultation seule, plus de confirmation possible.
-  function lectureSeule(){
-    document.getElementById("cloison").innerHTML = "Cette compétition est <b>terminée et archivée</b> : les confirmations sont closes. Contactez le secrétariat de la Ligue pour toute question.";
-    document.querySelectorAll("#app input, #app select, #app textarea").forEach(el => { el.disabled = true; el.style.opacity = ".5"; });
-    const b = document.getElementById("btnConfirmer"); if(b) b.style.display = "none";
-    const st = document.getElementById("statut"); st.textContent = "Archivée"; st.className = "badge";
-  }
-
-  const GENRE_LABEL = { H: "Hommes", D: "Dames" };
-
-  function rendu(){
-    const c = DATA.competition;
-    document.getElementById("compNom").textContent = c.nom;
-    document.getElementById("compMeta").textContent = `${dateFR(c.date)} · ${c.lieu || ""}` + (c.date_limite ? ` — à confirmer avant le ${dateFR(c.date_limite)}` : "");
-    document.getElementById("clubNom").textContent = "Club : " + DATA.club.nom;
-    const st = document.getElementById("statut");
-    const confirmee = DATA.statut === "confirmee";
-    st.textContent = confirmee ? "Confirmée" : "En attente";
-    st.className = "badge " + (confirmee ? "ok" : "warn");
-
-    document.getElementById("cloison").innerHTML = "Toute la sélection est affichée. Vous ne pouvez confirmer que <b>vos tireurs</b> (surlignés) ; les autres sont en lecture seule.";
-
-    const groupKey = c.format === "equipe" ? "equipe" : "section";
-    const box = document.getElementById("qualifies"); box.innerHTML = "";
-
-    // Onglets Hommes / Dames si le genre est porté par les tireurs (sinon liste simple).
-    const genres = ["H", "D"].filter(g => DATA.qualifies.some(q => q.genre === g));
-    if(genres.length){
-      const bar = document.createElement("div"); bar.className = "tabs";
-      const panels = {};
-      genres.forEach((g, i) => {
-        const btn = document.createElement("button");
-        btn.type = "button"; btn.className = "tab" + (i === 0 ? " active" : "");
-        btn.dataset.genre = g;
-        btn.innerHTML = `${GENRE_LABEL[g] || g} <span class="tabcount"></span>`;
-        btn.onclick = () => {
-          bar.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
-          btn.classList.add("active");
-          Object.entries(panels).forEach(([k, p]) => p.style.display = (k === g ? "block" : "none"));
-        };
-        bar.appendChild(btn);
-        const p = document.createElement("div"); p.style.display = (i === 0 ? "block" : "none");
-        panels[g] = p;
+    // Tireurs du club encore « Sans réponse », par genre (Clément, 2026-12-19)
+    function enAttente(){
+      return $$(".qp").filter(s => s.value === "attente")
+        .map(s => DATA.qualifies.find(q => q.id === +s.dataset.id)).filter(Boolean);
+    }
+    function majOnglets(){
+      const att = enAttente();
+      $$(".tab[data-genre]").forEach(b => {
+        const g = b.dataset.genre, mes = DATA.qualifies.filter(q => q.mine && q.genre === g);
+        const n = att.filter(q => q.genre === g).length;
+        b.querySelector(".tabcount").innerHTML = !mes.length ? ""
+          : (n ? `<span class="badge warn">${n} à renseigner</span>` : '<span class="badge ok">✓ fait</span>');
       });
-      box.appendChild(bar);
-      genres.forEach(g => { renderGroupes(panels[g], DATA.qualifies.filter(q => q.genre === g), groupKey); box.appendChild(panels[g]); });
-      const sansGenre = DATA.qualifies.filter(q => !q.genre);
-      if(sansGenre.length){ const p = document.createElement("div"); renderGroupes(p, sansGenre, groupKey); box.appendChild(p); }
-    } else {
-      renderGroupes(box, DATA.qualifies, groupKey);
+      document.getElementById("alerte").style.display = "none";
+    }
+    function allerOnglet(g){
+      const b = $(`.tab[data-genre="${g}"]`); if(b) b.click();
+      document.getElementById("alerte").style.display = "none";
+      $(".qualifies").scrollIntoView({behavior: "smooth"});
     }
 
-    majArbitres();
-    majOnglets();
+    function syncRow(id){
+      const present = $(`.qp[data-id="${id}"]`).value === "oui";
+      $$(`.qc[data-id="${id}"]`).forEach(s => s.disabled = !present);
+      majArbitres();
+      majOnglets();
+    }
+
+    function renderGroupes(box, liste, groupKey){
+      const groups = {};
+      liste.forEach(q => { const k = q[groupKey] || "Tireurs"; (groups[k] = groups[k] || []).push(q); });
+      const champHead = CHAMPS.map(ch => `<span>${esc(ch.label)}</span>`).join("");
+      Object.keys(groups).forEach(g => {
+        const h = document.createElement("div");
+        h.innerHTML = `<p class="teamttl">${esc(g)}</p><div class="trow" style="grid-template-columns:${cols(CHAMPS.length)};border-top:none;color:var(--mut);font-size:12px"><span>Rang</span><span>Tireur · club</span><span>Participation</span>${champHead}</div>`;
+        box.appendChild(h);
+        groups[g].forEach(q => {
+          const saisie = q.saisie || {};
+          // Choix : oui (Confirmé) / non (Désisté) / attente (Sans réponse = aucune saisie).
+          const choix = saisie.present != null ? (saisie.present ? "oui" : "non")
+                      : "attente";  // Sans réponse par défaut (Clément, 2026-12-18)
+          const present = choix === "oui";
+          const row = document.createElement("div");
+          row.className = "trow" + (q.mine ? " mine" : " locked");
+          row.style.gridTemplateColumns = cols(CHAMPS.length);
+          const ident = `<span class="mut">${esc(q.rang_label || (q.rang ?? ""))}</span>`+
+            `<div>${esc(q.prenom)} ${esc(q.nom)}<br><span class="mut">${esc(q.club || "")}</span></div>`;
+          if(q.mine){
+            let html = ident +
+              `<select data-id="${q.id}" class="qp"><option value="oui" ${choix==="oui"?"selected":""}>Confirmé</option><option value="non" ${choix==="non"?"selected":""}>Désisté</option><option value="attente" ${choix==="attente"?"selected":""}>Sans réponse</option></select>`;
+            CHAMPS.forEach(ch => {
+              const cur = saisie[ch.key] || "";
+              const opts = '<option value="">—</option>' + ch.options.map(o => opt(o, cur)).join("");
+              html += `<select data-id="${q.id}" data-champ="${esc(ch.key)}" class="qc" ${present?"":"disabled"}>${opts}</select>`;
+            });
+            row.innerHTML = html;
+            row.querySelector(".qp").addEventListener("change", () => syncRow(q.id));
+          } else {
+            const [lib, cls] = STATUT_AUTRE[q.statut_autre] || STATUT_AUTRE.sans_reponse;
+            row.innerHTML = ident + `<span><span class="badge ${cls}">${lib}</span></span>` +
+              CHAMPS.map(() => '<span class="mut">—</span>').join("");
+          }
+          box.appendChild(row);
+        });
+      });
+    }
+
+    function rendu(){
+      const c = DATA.competition;
+      $(".compNom").textContent = c.nom;
+      $(".compMeta").textContent = `${dateFR(c.date)} · ${c.lieu || ""}` + (c.date_limite ? ` — à confirmer avant le ${dateFR(c.date_limite)}` : "");
+      $(".clubNom").textContent = "Club : " + DATA.club.nom;
+      const st = $(".statut");
+      const confirmee = DATA.statut === "confirmee";
+      st.textContent = confirmee ? "Confirmée" : "En attente";
+      st.className = "badge statut " + (confirmee ? "ok" : "warn");
+      $(".cloison").innerHTML = "Toute la sélection est affichée. Vous ne pouvez confirmer que <b>vos tireurs</b> (surlignés) ; les autres sont en lecture seule.";
+      if(c.rappel){ $(".rappelTxt").textContent = c.rappel; $(".rappel").style.display = "block"; }
+
+      const groupKey = c.format === "equipe" ? "equipe" : "section";
+      const box = $(".qualifies"); box.innerHTML = "";
+      // Onglets Hommes / Dames si le genre est porté par les tireurs (sinon liste simple).
+      const genres = ["H", "D"].filter(g => DATA.qualifies.some(q => q.genre === g));
+      if(genres.length){
+        const bar = document.createElement("div"); bar.className = "tabs";
+        const panels = {};
+        genres.forEach((g, i) => {
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.className = "tab" + (i === 0 ? " active" : "");
+          btn.dataset.genre = g;
+          btn.innerHTML = `${GENRE_LABEL[g] || g} <span class="tabcount"></span>`;
+          btn.addEventListener("click", () => {
+            bar.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            Object.entries(panels).forEach(([k, p]) => p.style.display = (k === g ? "block" : "none"));
+          });
+          bar.appendChild(btn);
+          const p = document.createElement("div"); p.style.display = (i === 0 ? "block" : "none");
+          panels[g] = p;
+        });
+        box.appendChild(bar);
+        genres.forEach(g => { renderGroupes(panels[g], DATA.qualifies.filter(q => q.genre === g), groupKey); box.appendChild(panels[g]); });
+        const sansGenre = DATA.qualifies.filter(q => !q.genre);
+        if(sansGenre.length){ const p = document.createElement("div"); renderGroupes(p, sansGenre, groupKey); box.appendChild(p); }
+      } else {
+        renderGroupes(box, DATA.qualifies, groupKey);
+      }
+      majArbitres();
+      majOnglets();
+    }
+
+    // Compétition archivée : consultation seule, plus de confirmation possible.
+    function lectureSeule(){
+      $(".cloison").innerHTML = "Cette compétition est <b>terminée et archivée</b> : les confirmations sont closes. Contactez le secrétariat de la Ligue pour toute question.";
+      $$("input, select, textarea").forEach(el => { el.disabled = true; el.style.opacity = ".5"; });
+      const st = $(".statut"); st.textContent = "Archivée"; st.className = "badge statut";
+    }
+
+    // Saisie prête à envoyer, ou {erreur}. Préfixe le nom de la compétition si plusieurs.
+    function preparer(){
+      const pref = multi ? `${nomComp} : ` : "";
+      const parts = [];
+      $$(".qp").forEach(sel => {
+        const id = +sel.dataset.id;
+        if(sel.value === "attente") return;  // Sans réponse : rien d'enregistré pour ce tireur
+        const present = sel.value === "oui";
+        const p = { qualifie_id: id, present };
+        $$(`.qc[data-id="${id}"]`).forEach(s => { p[s.dataset.champ] = present ? s.value : null; });
+        parts.push(p);
+      });
+      const requis = CHAMPS.filter(ch => ch.required).map(ch => ch.key);
+      if(parts.some(p => p.present && requis.some(k => !p[k])))
+        return { erreur: pref + "complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur confirmé." };
+      let arbitres = [];
+      const nArb = majArbitres();
+      if(arbitrageActif() && nbConfirmes() > 0){
+        arbitres = arbitresSaisis(nArb);
+        const v = Arbitres.valider(arbitres, nArb);
+        if(!v.ok) return { erreur: pref + v.errors.join("  ") };
+      }
+      return { parts, arbitres };
+    }
+
+    async function envoyer(saisie){
+      const r = await fetch(`/api/confirm/${token}`, {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({ participations: saisie.parts, arbitres: saisie.arbitres })
+      });
+      if(r.status === 403) throw new Error((multi ? nomComp + " : " : "") + "action refusée, un tireur hors de votre périmètre.");
+      if(!r.ok) throw new Error((multi ? nomComp + " : " : "") + "erreur lors de l'enregistrement.");
+      return r.json();
+    }
+
+    // Écran de fin : détail de ce qui a été enregistré (Clément, 2026-12-19)
+    function recapHTML(res){
+      const ts = res.tireurs || [], arbs = res.arbitres || [];
+      const conf = ts.filter(t => t.present === true), des = ts.filter(t => t.present === false),
+            sans = ts.filter(t => t.present === null);
+      const extra = t => CHAMPS.filter(ch => t[ch.key]).map(ch => `${esc(ch.label)} ${esc(t[ch.key])}`).join(" · ");
+      const nom = t => `${esc(t.nom)} ${esc(t.prenom)}`;
+      const bloc = (titre, cls, liste) => liste.length ? `
+        <h3 style="margin:16px 0 6px;font-size:15px"><span class="badge ${cls}">${titre}</span> <span class="mut" style="font-weight:400">${liste.length}</span></h3>
+        <ul style="margin:0;padding-left:20px;line-height:1.7">${liste.map(t => `<li>${nom(t)}${extra(t) ? ` <span class="mut">— ${extra(t)}</span>` : ""}${t.equipe ? ` <span class="mut">(${esc(t.equipe)})</span>` : ""}</li>`).join("")}</ul>` : "";
+      const arbBloc = `<h3 style="margin:16px 0 6px;font-size:15px">Arbitres <span class="mut" style="font-weight:400">${arbs.length}</span></h3>` + (arbs.length
+        ? `<ul style="margin:0;padding-left:20px;line-height:1.7">${arbs.map(a => `<li>${esc(a.nom)} ${esc(a.prenom)}${a.niveau ? ` <span class="mut">— ${esc(a.niveau)}</span>` : ""}</li>`).join("")}</ul>`
+        : '<p class="mut" style="margin:0">Aucun arbitre déclaré.</p>');
+      const mail = (res.accuse_club && res.accuse_club.sent && (res.accuse_club.recipients || []).length)
+        ? `<p style="margin:16px 0 0">Un récapitulatif a été envoyé à <b>${res.accuse_club.recipients.map(esc).join(", ")}</b>.</p>` : "";
+      const limite = res.date_limite
+        ? `Vous pouvez revenir modifier vos réponses avec ce même lien jusqu'à la date limite : <b>${esc(dateFR(res.date_limite))}</b>.`
+        : "Vous pouvez revenir modifier vos réponses avec ce même lien.";
+      const titre = multi ? esc(nomComp) : (res.modification ? "Modification enregistrée" : "Participations confirmées");
+      return `<div class="card">
+        ${multi ? "" : '<div class="done-icon">✓</div>'}
+        <h1>${titre}</h1>
+        <p class="mut" style="margin:4px 0 0">${esc(DATA.club.nom)}${multi ? "" : " · " + esc(nomComp)}</p>
+        <p style="margin:12px 0 0"><b>${pluriel(conf.length, "tireur confirmé")}</b>, ${pluriel(des.length, "désisté")}${sans.length ? `, ${sans.length} sans réponse` : ""} · ${pluriel(arbs.length, "arbitre")}.</p>
+        ${bloc("Confirmé", "ok", conf)}${bloc("Désisté", "ko", des)}${bloc("Sans réponse", "warn", sans)}
+        ${arbBloc}
+        ${mail}
+        <p style="margin:12px 0 0">${limite}</p>
+      </div>`;
+    }
+
+    return { root, DATA, nom: nomComp, format: DATA.competition.format, rendu, lectureSeule,
+             preparer, envoyer, recapHTML, enAttente, allerOnglet };
   }
 
-  // Tireurs du club encore « Sans réponse », par genre (Clément, 2026-12-19)
-  function enAttente(){
-    return [...document.querySelectorAll(".qp")].filter(s => s.value === "attente")
-      .map(s => DATA.qualifies.find(q => q.id === +s.dataset.id)).filter(Boolean);
-  }
-  function majOnglets(){
-    const att = enAttente();
-    document.querySelectorAll(".tab[data-genre]").forEach(b => {
-      const g = b.dataset.genre, mes = DATA.qualifies.filter(q => q.mine && q.genre === g);
-      const n = att.filter(q => q.genre === g).length;
-      b.querySelector(".tabcount").innerHTML = !mes.length ? ""
-        : (n ? `<span class="badge warn">${n} à renseigner</span>` : '<span class="badge ok">✓ fait</span>');
+  function alerteSansReponse(liste){  // liste : [{bloc, att}]
+    const multi = BLOCS.length > 1;
+    const total = liste.reduce((n, x) => n + x.att.length, 0);
+    const lignes = [];
+    liste.forEach(({bloc, att}) => {
+      const parGenre = {};
+      att.forEach(q => (parGenre[q.genre || ""] = parGenre[q.genre || ""] || []).push(q));
+      Object.entries(parGenre).forEach(([g, l]) => {
+        const lib = (multi ? (FORMAT_LABEL[bloc.format] || bloc.nom) + (g ? " — " : "") : "") + (g ? (GENRE_LABEL[g] || g) : (multi ? "" : "Tireurs"));
+        lignes.push(`<p style="margin:8px 0 2px"><b>${esc(lib)}</b> : ${l.map(q => `${esc(q.prenom)} ${esc(q.nom)}`).join(", ")}</p>`);
+      });
     });
-    document.getElementById("alerte").style.display = "none";
-  }
-  function allerOnglet(g){
-    const b = document.querySelector(`.tab[data-genre="${g}"]`); if(b) b.click();
-    document.getElementById("alerte").style.display = "none";
-    document.getElementById("qualifies").scrollIntoView({behavior: "smooth"});
-  }
-  function alerteSansReponse(att){
-    const parGenre = {};
-    att.forEach(q => (parGenre[q.genre || ""] = parGenre[q.genre || ""] || []).push(q));
-    const blocs = Object.entries(parGenre).map(([g, l]) =>
-      `<p style="margin:8px 0 2px"><b>${g ? (GENRE_LABEL[g] || g) : "Tireurs"}</b> : ${l.map(q => `${q.prenom} ${q.nom}`).join(", ")}</p>`).join("");
-    const g1 = Object.keys(parGenre).find(g => g);
+    const premier = liste[0], g1 = premier.att.map(q => q.genre).find(g => g);
     const box = document.getElementById("alerte");
     box.innerHTML = `<div class="card" style="border:1px solid var(--warn);background:var(--warnbg)">
-      <p style="margin:0;font-weight:600">⚠️ ${att.length > 1 ? `${att.length} de vos tireurs n'ont` : "1 de vos tireurs n'a"} pas de réponse</p>${blocs}
-      <p class="mut" style="margin:8px 0 0">${att.length > 1 ? "Ils resteront" : "Il restera"} « Sans réponse ». Vous pourrez revenir les renseigner avec le même lien jusqu'à la date limite.</p>
+      <p style="margin:0;font-weight:600">⚠️ ${total > 1 ? `${total} de vos tireurs n'ont` : "1 de vos tireurs n'a"} pas de réponse</p>${lignes.join("")}
+      <p class="mut" style="margin:8px 0 0">${total > 1 ? "Ils resteront" : "Il restera"} « Sans réponse ». Vous pourrez revenir les renseigner avec le même lien jusqu'à la date limite.</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
-        ${g1 ? `<button class="btn" onclick="allerOnglet('${g1}')">Aller à l'onglet ${GENRE_LABEL[g1] || g1}</button>` : ""}
-        <button class="btn" onclick="confirmer(true)">Envoyer quand même</button>
+        ${g1 ? `<button class="btn" id="btnAller">Aller à l'onglet ${GENRE_LABEL[g1] || g1}${multi ? " (" + esc(FORMAT_LABEL[premier.bloc.format] || "") + ")" : ""}</button>` : ""}
+        <button class="btn" id="btnForcer">Envoyer quand même</button>
       </div></div>`;
     box.style.display = "block";
+    const aller = document.getElementById("btnAller");
+    if(aller) aller.addEventListener("click", () => premier.bloc.allerOnglet(g1));
+    document.getElementById("btnForcer").addEventListener("click", () => confirmer(true));
     box.scrollIntoView({behavior: "smooth", block: "center"});
-  }
-
-  function renderGroupes(box, liste, groupKey){
-    const groups = {};
-    liste.forEach(q => { const k = q[groupKey] || "Tireurs"; (groups[k] = groups[k] || []).push(q); });
-    const champHead = CHAMPS.map(ch => `<span>${ch.label}</span>`).join("");
-    Object.keys(groups).forEach(g => {
-      const h = document.createElement("div");
-      h.innerHTML = `<p class="teamttl">${g}</p><div class="trow" style="grid-template-columns:${cols(CHAMPS.length)};border-top:none;color:var(--mut);font-size:12px"><span>Rang</span><span>Tireur · club</span><span>Participation</span>${champHead}</div>`;
-      box.appendChild(h);
-      groups[g].forEach(q => {
-        const saisie = q.saisie || {};
-        // Choix : oui (Confirmé) / non (Désisté) / attente (Sans réponse = aucune saisie).
-        // 1re confirmation : Confirmé par défaut ; ensuite, un tireur non saisi reste Sans réponse.
-        const choix = saisie.present != null ? (saisie.present ? "oui" : "non")
-                    : "attente";  // Sans réponse par défaut (Clément, 2026-12-18)
-        const present = choix === "oui";
-        const row = document.createElement("div");
-        row.className = "trow" + (q.mine ? " mine" : " locked");
-        row.style.gridTemplateColumns = cols(CHAMPS.length);
-        if(q.mine){
-          let html =
-            `<span class="mut">${q.rang_label || (q.rang ?? "")}</span>`+
-            `<div>${q.prenom} ${q.nom}<br><span class="mut">${q.club || ""}</span></div>`+
-            `<select data-id="${q.id}" class="qp" onchange="syncRow(${q.id})"><option value="oui" ${choix==="oui"?"selected":""}>Confirmé</option><option value="non" ${choix==="non"?"selected":""}>Désisté</option><option value="attente" ${choix==="attente"?"selected":""}>Sans réponse</option></select>`;
-          CHAMPS.forEach(ch => {
-            const cur = saisie[ch.key] || "";
-            const opts = '<option value="">—</option>' + ch.options.map(o => opt(o, cur)).join("");
-            html += `<select data-id="${q.id}" data-champ="${ch.key}" class="qc" ${present?"":"disabled"}>${opts}</select>`;
-          });
-          row.innerHTML = html;
-        } else {
-          row.innerHTML =
-            `<span class="mut">${q.rang_label || (q.rang ?? "")}</span>`+
-            `<div>${q.prenom} ${q.nom}<br><span class="mut">${q.club || ""}</span></div>`+
-            (() => { const [lib, cls] = STATUT_AUTRE[q.statut_autre] || STATUT_AUTRE.sans_reponse;
-                     return `<span><span class="badge ${cls}">${lib}</span></span>`; })() +
-            CHAMPS.map(() => '<span class="mut">—</span>').join("");
-        }
-        box.appendChild(row);
-      });
-    });
-  }
-
-  function syncRow(id){
-    const present = document.querySelector(`.qp[data-id="${id}"]`).value === "oui";
-    document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => s.disabled = !present);
-    majArbitres();
-    majOnglets();
   }
 
   async function confirmer(force){
     const err = document.getElementById("err"); err.style.display = "none";
-    const parts = [];
-    document.querySelectorAll(".qp").forEach(sel => {
-      const id = +sel.dataset.id;
-      if(sel.value === "attente") return;  // Sans réponse : rien d'enregistré pour ce tireur
-      const present = sel.value === "oui";
-      const p = { qualifie_id: id, present };
-      document.querySelectorAll(`.qc[data-id="${id}"]`).forEach(s => { p[s.dataset.champ] = present ? s.value : null; });
-      parts.push(p);
-    });
-    if(!parts.length){
-      err.style.display="block"; err.textContent = "Choisis « Confirmé » ou « Désisté » pour au moins un de tes tireurs."; return;
+    const montrer = msg => { err.style.display = "block"; err.textContent = msg; };
+    const saisies = [];
+    for(const b of BLOCS){
+      const s = b.preparer();
+      if(s.erreur){ montrer(s.erreur.charAt(0).toUpperCase() + s.erreur.slice(1)); return; }
+      saisies.push({ bloc: b, saisie: s });
     }
-    const requis = CHAMPS.filter(ch => ch.required).map(ch => ch.key);
-    if(parts.some(p => p.present && requis.some(k => !p[k]))){
-      err.style.display="block"; err.textContent = "Complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur confirmé."; return;
+    if(!saisies.some(x => x.saisie.parts.length)){
+      montrer("Choisis « Confirmé » ou « Désisté » pour au moins un de tes tireurs."); return;
     }
-    let arbitres = [];
-    const nArb = majArbitres();
-    if(arbitrageActif() && nbConfirmes() > 0){
-      arbitres = arbitresSaisis(nArb);
-      const v = Arbitres.valider(arbitres, nArb);
-      if(!v.ok){ err.style.display="block"; err.textContent = v.errors.join("  "); return; }
-    }
-    const att = enAttente();
+    const att = BLOCS.map(b => ({ bloc: b, att: b.enAttente() })).filter(x => x.att.length);
     if(att.length && force !== true){ alerteSansReponse(att); return; }
     document.getElementById("alerte").style.display = "none";
-    const r = await fetch(`/api/confirm/${TOKEN}`, {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ participations: parts, arbitres })
-    });
-    if(r.status === 403){ err.style.display="block"; err.textContent = "Action refusée : un tireur hors de votre périmètre."; return; }
-    if(!r.ok){ err.style.display="block"; err.textContent = "Erreur lors de l'enregistrement."; return; }
-    const res = await r.json();
+    const btn = document.getElementById("btnConfirmer"); btn.disabled = true;
+    const recaps = [];
+    try {
+      // Une sélection sans aucune réponse du club n'est pas envoyée (rien à enregistrer).
+      for(const x of saisies){
+        if(!x.saisie.parts.length) continue;
+        recaps.push(x.bloc.recapHTML(await x.bloc.envoyer(x.saisie)));
+      }
+    } catch(e){
+      btn.disabled = false;
+      montrer(e.message + (recaps.length ? " Les autres sélections ont bien été enregistrées : rechargez la page pour vérifier." : ""));
+      return;
+    }
     document.getElementById("app").style.display = "none";
     const done = document.getElementById("done"); done.style.display = "block";
-    done.innerHTML = recapHTML(res);
+    const multi = BLOCS.length > 1;
+    done.innerHTML = (multi ? `<div class="card"><div class="done-icon">✓</div><h1>Participations enregistrées</h1>
+        <p class="mut" style="margin:4px 0 0">${esc(BLOCS[0].DATA.club.nom)} · ${BLOCS.map(b => esc(b.nom)).join(" + ")}</p></div>` : "")
+      + recaps.join("")
+      + '<button class="btn" id="btnModifier" style="margin-top:4px">Modifier mes réponses</button>';
+    document.getElementById("btnModifier").addEventListener("click", () => location.reload());
     window.scrollTo(0, 0);
   }
 
-  function esc(s){ return (s==null?"":String(s)).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-  function pluriel(n, mot){ return `${n} ${mot}${n > 1 ? "s" : ""}`; }
-
-  // Écran de fin : détail de ce qui a été enregistré (Clément, 2026-12-19)
-  function recapHTML(res){
-    const ts = res.tireurs || [], arbs = res.arbitres || [];
-    const conf = ts.filter(t => t.present === true), des = ts.filter(t => t.present === false),
-          sans = ts.filter(t => t.present === null);
-    const extra = t => CHAMPS.filter(ch => t[ch.key]).map(ch => `${esc(ch.label)} ${esc(t[ch.key])}`).join(" · ");
-    const nom = t => `${esc(t.nom)} ${esc(t.prenom)}`;
-    const bloc = (titre, cls, liste) => liste.length ? `
-      <h3 style="margin:16px 0 6px;font-size:15px"><span class="badge ${cls}">${titre}</span> <span class="mut" style="font-weight:400">${liste.length}</span></h3>
-      <ul style="margin:0;padding-left:20px;line-height:1.7">${liste.map(t => `<li>${nom(t)}${extra(t) ? ` <span class="mut">— ${extra(t)}</span>` : ""}${t.equipe ? ` <span class="mut">(${esc(t.equipe)})</span>` : ""}</li>`).join("")}</ul>` : "";
-    const arbBloc = `<h3 style="margin:16px 0 6px;font-size:15px">Arbitres <span class="mut" style="font-weight:400">${arbs.length}</span></h3>` + (arbs.length
-      ? `<ul style="margin:0;padding-left:20px;line-height:1.7">${arbs.map(a => `<li>${esc(a.nom)} ${esc(a.prenom)}${a.niveau ? ` <span class="mut">— ${esc(a.niveau)}</span>` : ""}</li>`).join("")}</ul>`
-      : '<p class="mut" style="margin:0">Aucun arbitre déclaré.</p>');
-    const mail = (res.accuse_club && res.accuse_club.sent && (res.accuse_club.recipients || []).length)
-      ? `<p style="margin:16px 0 0">Un récapitulatif a été envoyé à <b>${res.accuse_club.recipients.map(esc).join(", ")}</b>.</p>` : "";
-    const limite = res.date_limite
-      ? `Vous pouvez revenir modifier vos réponses avec ce même lien jusqu'à la date limite : <b>${esc(dateFR(res.date_limite))}</b>.`
-      : "Vous pouvez revenir modifier vos réponses avec ce même lien.";
-    return `<div class="card">
-      <div class="done-icon">✓</div>
-      <h1>${res.modification ? "Modification enregistrée" : "Participations confirmées"}</h1>
-      <p class="mut" style="margin:4px 0 0">${esc(DATA.club.nom)} · ${esc(DATA.competition.nom)}</p>
-      <p style="margin:12px 0 0"><b>${pluriel(conf.length, "tireur confirmé")}</b>, ${pluriel(des.length, "désisté")}${sans.length ? `, ${sans.length} sans réponse` : ""} · ${pluriel(arbs.length, "arbitre")}.</p>
-      ${bloc("Confirmé", "ok", conf)}${bloc("Désisté", "ko", des)}${bloc("Sans réponse", "warn", sans)}
-      ${arbBloc}
-      ${mail}
-      <p style="margin:12px 0 0">${limite}</p>
-      <button class="btn" style="margin-top:14px" onclick="location.reload()">Modifier mes réponses</button>
-    </div>`;
+  async function lire(token){
+    const r = await fetch(`/api/c/${token}`);
+    return r.ok ? r.json() : null;
   }
 
+  async function charger(){
+    const principal = await lire(TOKEN);
+    if(!principal){ document.getElementById("loading").textContent = "Lien invalide ou expiré."; return; }
+    const tous = [{ token: TOKEN, data: principal }];
+    if(!principal.archivee){
+      for(const l of principal.liees || []){
+        const d = await lire(l.token);
+        if(d && !d.archivee) tous.push({ token: l.token, data: d });
+      }
+    }
+    tous.sort((a, b) => (a.data.competition.format !== "individuel") - (b.data.competition.format !== "individuel"));
+    const multi = tous.length > 1;
+    const conteneur = document.getElementById("blocs");
+    BLOCS = tous.map(t => creerBloc(t.data, t.token, multi));
+    BLOCS.forEach(b => conteneur.appendChild(b.root));
+    if(multi){
+      const intro = document.getElementById("intro");
+      intro.innerHTML = `<p style="margin:0">Votre club a des qualifiés <b>en individuel et par équipes</b> pour cet événement. Renseignez les deux parties ci-dessous, puis validez une seule fois en bas de page.</p>`;
+      intro.style.display = "block";
+    }
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("app").style.display = "block";
+    BLOCS.forEach(b => b.rendu());
+    if(principal.archivee){ BLOCS[0].lectureSeule(); document.getElementById("btnConfirmer").style.display = "none"; }
+  }
+
+  document.getElementById("btnConfirmer").addEventListener("click", () => confirmer());
   charger();
 </script>
 {% endblock %}
