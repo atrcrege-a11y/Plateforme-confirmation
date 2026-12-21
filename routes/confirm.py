@@ -7,6 +7,7 @@ from db import get_connection
 from arbitrage import calculer_arbitres_requis, NIVEAUX_ARBITRE
 from champs import champs_tireur
 from mailer import notifier_confirmation, notifier_accuse_club
+from evenement import confirmations_liees
 
 bp = Blueprint("confirm", __name__)
 
@@ -92,6 +93,10 @@ def lire_confirmation(token):
                                  else {1: "confirme", 0: "desiste"}.get(autres.get(q["id"]), "sans_reponse")),
             } for q in qualifies],
             "arbitres": arbitres,
+            # Même événement en individuel + équipes : la page les affiche ensemble
+            "liees": [{"token": l["token"], "competition_nom": l["competition_nom"],
+                       "format": l["format"]}
+                      for l in confirmations_liees(conn, conf["id"])],
         })
     finally:
         conn.close()

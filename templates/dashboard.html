@@ -303,6 +303,11 @@
     if(!r.ok){ msg.textContent = d.error || "Erreur d'envoi"; msg.style.color = "var(--err)"; return; }
     msg.textContent = d.dry_run ? "Mail non configuré : rien n'est parti" : 'Envoyé le ' + dateFR(d.lien_envoye_le);
     msg.style.color = d.dry_run ? "var(--err)" : "var(--ok)";
+    // Indiv + équipes du même événement : le même mail couvre les deux lignes
+    (d.confirmations || []).filter(id => id !== confId).forEach(id => {
+      const m = document.getElementById('lien-'+id);
+      if(m){ m.textContent = 'Envoyé le ' + dateFR(d.lien_envoye_le) + ' (mail commun)'; m.style.color = "var(--ok)"; }
+    });
   }
 
   charger();

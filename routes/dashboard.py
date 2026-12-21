@@ -169,11 +169,12 @@ def envoyer_lien(confirmation_id):
     from clubs import destinataires
     from rappels import base_url
     from mailer import notifier_invitation_club
+    from evenement import confirmations_liees
     conn = get_connection()
     try:
         r = conn.execute(
             "SELECT cf.token, cl.nom AS club_nom, cl.email, cl.email2, "
-            "       co.nom AS comp_nom, co.date_limite, co.rappel, co.archivee "
+            "       co.nom AS comp_nom, co.date_limite, co.rappel, co.archivee, co.format "
             "FROM confirmation cf JOIN club cl ON cl.id = cf.club_id "
             "JOIN competition co ON co.id = cf.competition_id WHERE cf.id = ?",
             (confirmation_id,),
@@ -185,9 +186,17 @@ def envoyer_lien(confirmation_id):
         adresses = destinataires(r["email"], r["email2"])
         if not adresses:
             return jsonify({"error": "Aucune adresse mail pour ce club (page Clubs)"}), 400
-        lien = f"{base_url()}/c/{r['token']}"
-        res = notifier_invitation_club(adresses, r["club_nom"], r["comp_nom"],
-                                       r["date_limite"], lien, rappel=r["rappel"])
+        # Indiv + équipes du même événement : un seul mail, un seul lien (la
+        # page regroupe les deux), lien de l'individuel en priorité.
+        moi = {"id": confirmation_id, "token": r["token"], "competition_nom": r["comp_nom"],
+               "format": r["format"], "date_limite": r["date_limite"], "rappel": r["rappel"]}
+        groupe = sorted([moi] + confirmations_liees(conn, confirmation_id),
+                        key=lambda x: x["format"] != "individuel")
+        tete, autres = groupe[0], groupe[1:]
+        lien = f"{base_url()}/c/{tete['token']}"
+        res = notifier_invitation_club(adresses, r["club_nom"], tete["competition_nom"],
+                                       tete["date_limite"], lien, rappel=tete["rappel"],
+                                       autres=autres)
         if not res["sent"] and not res["dry_run"]:
             return jsonify({"error": f"Échec de l'envoi : {res['error']}",
                             "destinataires": adresses}), 502
@@ -195,12 +204,13 @@ def envoyer_lien(confirmation_id):
             return jsonify({"sent": False, "dry_run": True, "destinataires": adresses})
         quand = datetime.datetime.now().isoformat(timespec="seconds")
         par = auth.utilisateur_courant()["email"]
-        conn.execute("UPDATE confirmation SET lien_envoye_le=?, lien_envoye_par=? WHERE id=?",
-                     (quand, par, confirmation_id))
+        ids = [g["id"] for g in groupe]
+        conn.executemany("UPDATE confirmation SET lien_envoye_le=?, lien_envoye_par=? WHERE id=?",
+                         [(quand, par, i) for i in ids])
         conn.commit()
         return jsonify({"sent": True, "dry_run": False,
                         "destinataires": adresses, "lien_envoye_le": quand,
-                        "lien_envoye_par": par})
+                        "lien_envoye_par": par, "confirmations": ids})
     finally:
         conn.close()
 
