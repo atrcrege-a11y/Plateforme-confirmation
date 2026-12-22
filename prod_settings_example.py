@@ -26,6 +26,10 @@ os.environ.setdefault("COOKIE_SECURE", "1")
 # Token du déclencheur cron /cron/rappels/<token> (appel machine cron-job.org).
 os.environ.setdefault("ADMIN_TOKEN", "CHANGEME-token-secret")
 
+# Jeton de la sauvegarde quotidienne vers Google Drive (outils/sauvegarde_drive.gs).
+# Différent d'ADMIN_TOKEN ; tant qu'il vaut CHANGEME, /api/sauvegarde répond 404.
+os.environ.setdefault("SAUVEGARDE_TOKEN", "CHANGEME-jeton-sauvegarde")
+
 # URL publique (réécrit les liens dans les emails de rappel).
 os.environ.setdefault("BASE_URL", "https://CHANGEME.pythonanywhere.com")
 

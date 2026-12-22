@@ -103,5 +103,23 @@ fictives) permet de tester l'interface.
 - **Sauvegarde** : télécharger régulièrement `plateforme.db` (onglet *Files*). Avant une
   mise à jour, copier la base hors du dossier du code :
   `mkdir -p ~/sauvegardes && cp plateforme.db ~/sauvegardes/plateforme.db.bak-AAAAMMJJ-motif`.
+- **Sauvegarde automatique** : chaque nuit vers 3 h, un script Google range une copie
+  dans le dossier Drive « Sauvegardes plateforme confirmation » (30 derniers jours, puis
+  la première copie de chaque mois sur 12 mois) et envoie un mail en cas d'échec.
+  1. Console Bash, une seule fois : crée le jeton et l'affiche.
+     ```bash
+     cd ~/plateforme-confirmation && python3 -c "import secrets; t=secrets.token_urlsafe(32); open('prod_settings.py','a').write('\nos.environ.setdefault(\"SAUVEGARDE_TOKEN\", \"'+t+'\")\n'); print(t)" && touch /var/www/atrcrege_pythonanywhere_com_wsgi.py
+     ```
+  2. https://script.google.com → *Nouveau projet* → coller `outils/sauvegarde_drive.gs`.
+  3. *Paramètres du projet* → *Propriétés du script* → `SAUVEGARDE_TOKEN` = le jeton affiché.
+  4. *Éditeur* → fonction `installer` → *Exécuter*, puis accepter les autorisations.
+- **Restaurer une copie** : télécharger le fichier `plateforme-AAAA-MM-JJ.db` depuis Drive,
+  le téléverser dans `~/sauvegardes` (onglet *Files*), puis :
+  ```bash
+  cd ~/plateforme-confirmation && cp plateforme.db ~/sauvegardes/plateforme.db.bak-avant-restauration
+  cp ~/sauvegardes/plateforme-AAAA-MM-JJ.db plateforme.db
+  .venv/bin/python -c "import prod_settings, migrate; print('schema', migrate.migrate())"
+  touch /var/www/atrcrege_pythonanywhere_com_wsgi.py
+  ```
 - **Changer le token admin** : modifier `ADMIN_TOKEN` dans `prod_settings.py` puis *Reload*.
 - **Logs** : onglet *Web* → *Error log* (web) ; onglet *Tasks* (rappels).
