@@ -270,6 +270,9 @@ def importer(conn, payload):
         genres = None
     stats["qualifies_absents"] = marquer_absents(conn, comp_id, recus, genres)
 
+    from ajouts import suivre_sections
+    suivre_sections(conn, comp_id)
+
     for club_id in clubs_vus:
         _ensure_confirmation(conn, comp_id, club_id, stats)
 

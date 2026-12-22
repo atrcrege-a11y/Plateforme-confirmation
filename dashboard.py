@@ -35,6 +35,7 @@ def agreger(conn, archivees=False, saison=None):
     from champs import champs_tireur
     from saisie import limite_depassee, version
     from clubs import adresses_envoi
+    from ajouts import epreuves_open
     from reprise import changements_de_date
     reports = {} if archivees else changements_de_date(conn)
     competitions = conn.execute(
@@ -150,6 +151,7 @@ def agreger(conn, archivees=False, saison=None):
             "date_limite": comp["date_limite"], "clubs_total": total,
             "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
             "rappel": comp["rappel"] or "",
+            "epreuves_open": epreuves_open(conn, comp) if comp["format"] == "individuel" else [],
             "date_limite_illisible": parse_date(comp["date_limite"]) is None,
             "close": limite_depassee(comp["date_limite"]),
             "ancienne_date": reports.get(comp["id"]),

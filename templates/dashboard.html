@@ -292,7 +292,7 @@
         <thead><tr><th>Club</th><th>Statut</th><th style="text-align:center">Confirmés</th><th style="text-align:center">Désistés</th><th style="text-align:center">Sans réponse</th><th style="text-align:center">Arbitres</th><th>Validé le</th><th>Lien club</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="8" class="mut">Aucun club.</td></tr>'}</tbody>
       </table>
-      ${c.archivee || c.format !== 'individuel' ? '' : `<div style="margin:10px 0 0">
+      ${c.archivee || c.format !== 'individuel' ? '' : !c.epreuves_open.length ? '<p class="mut" style="margin:10px 0 0">Épreuve soumise à quota : pas d\'ajout de tireur.</p>' : `<div style="margin:10px 0 0">
         <button id="btnajout-${c.id}" onclick="ouvrirAjout(${c.id})" style="${BTN}">+ Ajouter un tireur</button>
         <span id="ajoutmsg-${c.id}" class="mut" role="status" style="margin-left:8px"></span>
         <div id="ajout-${c.id}"></div></div>`}
@@ -334,7 +334,7 @@
   }
 
   // Tireur hors sélection, ajouté à la demande d'un club (Clément, 2026-12-22)
-  const COMPS = {}, SECTION_AJOUT = 'Ajout secrétariat';
+  const COMPS = {}, GENRES = {H: 'Hommes', D: 'Dames'};
   const CHAMP_CSS = 'display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)';
   const SAISIE_CSS = 'font:inherit;font-size:13px;color:inherit;padding:7px 9px;border:1px solid var(--bord);border-radius:8px;background:#fff;min-width:150px;max-width:260px';
   async function ouvrirAjout(id){
@@ -346,8 +346,13 @@
     if(!r.ok){ message.textContent = 'Erreur : liste des clubs indisponible'; return; }
     const {clubs} = await r.json();
     const tous = c.clubs.flatMap(k => k.attendus || []);
-    const parGenre = !tous.length || tous.some(t => t.genre);
-    const sections = [...new Set([SECTION_AJOUT, ...tous.map(t => t.section).filter(Boolean)])];
+    // Seules les épreuves open acceptent un ajout : le serveur les donne, par genre
+    const open = c.epreuves_open;
+    const fermes = [...new Set(tous.map(t => t.genre))].filter(g => GENRES[g] && !open.some(e => e.genre === g));
+    const nomEpreuve = e => {
+      const seule = GENRES[e.genre] && open.filter(x => x.genre === e.genre).length === 1;
+      return seule ? GENRES[e.genre] : [GENRES[e.genre], e.section].filter(Boolean).join(' · ');
+    };
     const champ = champFor(c.champs);
     const liste = (nom, opts) => `<select name="${nom}" style="${SAISIE_CSS}">${opts}</select>`;
     const lab = (titre, html) => `<label style="${CHAMP_CSS}">${titre}${html}</label>`;
@@ -356,12 +361,11 @@
         ${lab('Club', liste('club_id', '<option value="">Choisir…</option>' + clubs.map(k => `<option value="${k.id}">${esc(k.nom)}</option>`).join('')))}
         ${lab('Nom', `<input name="nom" maxlength="100" autocomplete="off" style="${SAISIE_CSS}">`)}
         ${lab('Prénom', `<input name="prenom" maxlength="100" autocomplete="off" style="${SAISIE_CSS}">`)}
-        ${parGenre ? lab('Épreuve', liste('genre', (c.genre === 'H' || c.genre === 'D' ? '' : '<option value="">Choisir…</option>')
-          + [['H','Hommes'],['D','Dames']].filter(([g]) => !['H','D'].includes(c.genre) || g === c.genre).map(([g, l]) => `<option value="${g}">${l}</option>`).join(''))) : ''}
-        ${lab('Section', liste('section', sections.map(s => `<option>${esc(s)}</option>`).join('')))}
+        ${lab('Épreuve open', liste('epreuve', (open.length > 1 ? '<option value="">Choisir…</option>' : '') + open.map((e, i) => `<option value="${i}">${esc(nomEpreuve(e))}</option>`).join('')))}
         ${lab('Participation', liste('presence', '<option value="attente">Sans réponse</option><option value="oui">Confirmé</option>'))}
         ${champ ? lab(esc(champ.label), liste(champ.key, '<option value="">—</option>' + champ.options.map(o => `<option>${esc(o)}</option>`).join(''))) : ''}
       </div>
+      ${fermes.length ? `<p class="mut" style="font-size:12px;margin:10px 0 0"><b>${fermes.map(g => GENRES[g]).join(' et ')}</b> : épreuve soumise à quota, pas d'ajout.</p>` : ''}
       <p class="mut" style="font-size:12px;margin:10px 0">« Sans réponse » : le club confirmera lui-même par son lien${c.close ? ' (impossible ici : les réponses sont closes, choisissez « Confirmé »)' : ''}.
         Aucun mail ne part à l'ajout. Club absent de la liste : créez-le d'abord dans la page <a href="/clubs">Clubs</a>.</p>
       <button type="submit" style="${BTN}">Ajouter</button>
@@ -374,6 +378,8 @@
   async function envoyerAjout(id, form, forcer){
     const d = Object.fromEntries(new FormData(form)), msg = form.querySelector('.msg');
     const bouton = form.querySelector('[type=submit]');
+    const epreuve = COMPS[id].epreuves_open[d.epreuve === '' ? -1 : +d.epreuve] || {};
+    d.genre = epreuve.genre; d.section = epreuve.section; delete d.epreuve;
     d.club_id = +d.club_id || null; d.forcer = !!forcer;
     bouton.disabled = true; msg.textContent = '';
     const r = await fetch('/api/dashboard/tireurs/'+id, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)})
