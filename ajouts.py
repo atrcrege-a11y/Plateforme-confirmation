@@ -1,17 +1,20 @@
 """ajouts.py — Tireurs ajoutés à la main par le secrétariat (hors sélection SelecGE).
 
 Épreuves open : un club peut demander au secrétariat d'inscrire un tireur absent
-de la liste (Clément, 2026-12-22). Le tireur rejoint la compétition comme les
-autres. `qualifie.ajoute_par` le distingue : un ré-import SelecGE ne le signale
+de la liste (Clément, 2026-12-22). Impossible sur une épreuve à quota. Le tireur rejoint
+la compétition comme les autres. `qualifie.ajoute_par` le distingue : un ré-import SelecGE ne le signale
 pas « absent du dernier envoi », et le secrétariat peut le retirer.
 """
+import re
+
 from champs import champs_tireur
 from clubs import cle
 from horloge import horodatage
 from import_selecge import _ensure_confirmation
 from saisie import SaisieInvalide, _texte, valider
 
-SECTION_DEFAUT = "Ajout secrétariat"
+_OPEN = re.compile(r"\bopen\b", re.IGNORECASE)
+_GENRES = {"Hommes": "H", "Dames": "D"}
 PRESENCES = {"attente": None, "oui": True, "non": False}
 
 
@@ -22,18 +25,42 @@ class AjoutRefuse(Exception):
         self.code, self.a_confirmer = code, a_confirmer
 
 
-def _genre(conn, comp, demande):
-    """Genre obligatoire dès que la compétition a des onglets Hommes / Dames."""
-    presents = {r["genre"] for r in conn.execute(
-        "SELECT DISTINCT genre FROM qualifie WHERE competition_id=?", (comp["id"],))}
-    if presents and not presents & {"H", "D"}:
-        return None  # liste sans genre : la page club reste une liste simple
-    if demande not in ("H", "D"):
-        raise AjoutRefuse("Choisissez Hommes ou Dames")
-    if comp["genre"] in ("H", "D") and demande != comp["genre"]:
-        raise AjoutRefuse("Cette compétition est réservée aux "
-                          + ("Hommes" if comp["genre"] == "H" else "Dames"))
-    return demande
+def epreuves_open(conn, comp):
+    """[{genre, section}] : sections open de la compétition, seules où l'on peut ajouter.
+
+    Une même compétition peut être à quota en Hommes et open en Dames, ou open
+    pour une seule catégorie vétérans (Clément, 2026-12-22). L'information vient
+    de SelecGE : titre de la section (« ÉPREUVE OPEN … », « Open (référence) — V4 »)
+    ou texte placé sous ce titre dans le rappel (« Compétition open … »).
+    Sans mention open, l'épreuve est considérée à quota.
+    """
+    ouvertes, genre, titre = set(), None, None
+    for ligne in (comp["rappel"] or "").splitlines():
+        ligne = ligne.strip()
+        if ligne in _GENRES:
+            genre, titre = _GENRES[ligne], None
+        elif ligne.startswith("•"):
+            titre = cle(ligne[1:])
+        elif titre and _OPEN.search(ligne):
+            ouvertes.add((genre, titre))
+    return [{"genre": r["genre"], "section": r["section"]} for r in conn.execute(
+        "SELECT genre, section, MIN(id) FROM qualifie WHERE competition_id=? AND section IS NOT NULL "
+        "AND ajoute_par IS NULL AND absent_import IS NULL GROUP BY genre, section "
+        "ORDER BY genre='D', MIN(id)", (comp["id"],)).fetchall()
+        if _OPEN.search(r["section"]) or (r["genre"], cle(r["section"])) in ouvertes]
+
+
+def suivre_sections(conn, comp_id):
+    """Après un ré-import : un titre de section réécrit (accents, casse) l'est aussi
+    pour les tireurs ajoutés, sinon la page club afficherait deux groupes."""
+    actuelles = {(r["genre"], cle(r["section"])): r["section"] for r in conn.execute(
+        "SELECT DISTINCT genre, section FROM qualifie WHERE competition_id=? "
+        "AND section IS NOT NULL AND ajoute_par IS NULL AND absent_import IS NULL", (comp_id,))}
+    for r in conn.execute("SELECT id, genre, section FROM qualifie WHERE competition_id=? "
+                          "AND ajoute_par IS NOT NULL", (comp_id,)).fetchall():
+        neuve = actuelles.get((r["genre"], cle(r["section"])))
+        if neuve and neuve != r["section"]:
+            conn.execute("UPDATE qualifie SET section=? WHERE id=?", (neuve, r["id"]))
 
 
 def ajouter(conn, comp_id, data, par):
@@ -52,7 +79,6 @@ def ajouter(conn, comp_id, data, par):
         raise AjoutRefuse("Choisissez un club")
     try:
         nom, prenom = _texte(data.get("nom")).upper(), _texte(data.get("prenom"))
-        section = _texte(data.get("section")) or SECTION_DEFAUT
     except SaisieInvalide as e:
         raise AjoutRefuse(str(e))
     if not cle(nom) or not cle(prenom):
@@ -60,7 +86,15 @@ def ajouter(conn, comp_id, data, par):
     if data.get("presence", "attente") not in PRESENCES:
         raise AjoutRefuse("Participation invalide")
     present = PRESENCES[data.get("presence", "attente")]
-    genre = _genre(conn, comp, data.get("genre"))
+    possibles = epreuves_open(conn, comp)
+    if not possibles:
+        raise AjoutRefuse("Épreuve soumise à quota : ajout impossible", 409)
+    genre, section = data.get("genre"), data.get("section")
+    if {"genre": genre, "section": section} not in possibles:
+        if genre in ("H", "D") and genre not in {e["genre"] for e in possibles}:
+            raise AjoutRefuse(("Hommes" if genre == "H" else "Dames")
+                              + " : épreuve soumise à quota, ajout impossible", 409)
+        raise AjoutRefuse("Choisissez une épreuve open")
 
     for r in conn.execute("SELECT q.nom, q.prenom, q.club_id, cl.nom AS club FROM qualifie q "
                           "JOIN club cl ON cl.id=q.club_id WHERE q.competition_id=?",

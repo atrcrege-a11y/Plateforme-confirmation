@@ -3,7 +3,27 @@ import pytest
 
 import migrate
 from db import get_connection
-from tests.test_reprise import _comps, _envoi, _repondre, _tireurs, client  # noqa: F401
+from tests.test_reprise import TOKEN, _comps, _repondre, _tireurs, client  # noqa: F401
+
+QUOTA, OPEN = "TIREURS QUALIFIES -- QUOTA LREGE", "EPREUVE OPEN -- TIREURS DU CLASSEMENT REGIONAL"
+RAPPEL = (f"Hommes\n• {QUOTA}\n  Quota LREGE Grand Est : 15 places\n\n"
+          f"Dames\n• {OPEN}\n  Epreuve open : pas de quota")
+
+
+def _envoi(client, tireurs, date="31/01/2027", sections=None, rappel=RAPPEL, **comp):
+    """Hommes à quota, Dames open, comme le « 1/4 Finale » réel."""
+    sections = sections or {"H": QUOTA, "D": OPEN}
+    q = []
+    for t in tireurs:
+        ident, club, g = t.split("/")
+        nom, prenom = ident.split(" ")
+        q.append({"nom": nom, "prenom": prenom, "club": club, "genre": g, "section": sections[g]})
+    r = client.post(f"/api/import/{TOKEN}", json={
+        "competition": {"nom": "1/4 Finale", "categorie": "M15", "arme": "sabre", "genre": "HD",
+                        "date": date, "date_limite": "15/01/2027", "rappel": rappel, **comp},
+        "qualifies": q})
+    assert r.status_code == 201, r.get_json()
+    return r.get_json()
 
 
 def _club(nom, creer=False):
@@ -18,7 +38,7 @@ def _club(nom, creer=False):
 
 def _ajout(client, comp_id, club="Reims", **kw):
     return client.post(f"/api/dashboard/tireurs/{comp_id}", json={
-        "club_id": _club(club), "nom": "Durand", "prenom": "Zoé", "genre": "D", **kw})
+        "club_id": _club(club), "nom": "Durand", "prenom": "Zoé", "genre": "D", "section": OPEN, **kw})
 
 
 @pytest.fixture()
@@ -36,7 +56,7 @@ def test_ajout_visible_et_confirmable_par_le_club(client, comp):  # noqa: F811
     k = _ligne(client, comp)
     t = next(t for t in k["attendus"] if t["nom"] == "DURAND")
     assert (t["genre"], t["section"], t["ajoute_par"], t["saisi"]) == (
-        "D", "Ajout secrétariat", "admin@x.fr", False)
+        "D", OPEN, "admin@x.fr", False)
     _repondre(client, "Reims", _comps(client)[comp])
     assert _ligne(client, comp)["presents"] == 2
 
@@ -88,14 +108,64 @@ def test_retrait_limite_aux_ajouts(client, comp):  # noqa: F811
 
 
 def test_doublons(client, comp):  # noqa: F811
-    r = _ajout(client, comp, nom="martin", prenom="LUC", genre="H")
+    r = _ajout(client, comp, "Metz", nom="petit", prenom="EVA")
     assert r.status_code == 409 and not r.get_json()["a_confirmer"]
-    r = _ajout(client, comp, "Metz", nom="Martin", prenom="Luc", genre="H")
+    r = _ajout(client, comp, nom="Petit", prenom="Eva")
     assert r.status_code == 409 and r.get_json()["a_confirmer"]
-    assert _ajout(client, comp, "Metz", nom="Martin", prenom="Luc", genre="H", forcer=True).status_code == 201
+    assert _ajout(client, comp, nom="Petit", prenom="Eva", forcer=True).status_code == 201
 
 
-@pytest.mark.parametrize("kw", [{"nom": " "}, {"prenom": ""}, {"nom": 3}, {"nom": "x" * 101}, {"genre": ""},
+def test_hommes_a_quota_dames_open(client, comp):  # noqa: F811
+    assert _comps(client)[comp]["epreuves_open"] == [{"genre": "D", "section": OPEN}]
+    for section in (QUOTA, OPEN):
+        r = _ajout(client, comp, genre="H", section=section, forcer=True)
+        assert r.status_code == 409 and "quota" in r.get_json()["error"]
+    assert _ajout(client, comp, section="Inventée").status_code == 400
+    assert _tireurs(_comps(client)[comp]) == ["MARTIN", "PETIT"]
+
+
+def test_tout_a_quota_ou_sans_information(client):  # noqa: F811
+    for nom, sections in (("A", {"H": QUOTA, "D": QUOTA}), ("B", {"H": None, "D": None})):
+        cid = _envoi(client, ["MARTIN Luc/Reims/H", "PETIT Eva/Reims/D"], nom=nom,
+                     sections=sections, rappel="")["competition_id"]
+        assert _comps(client)[cid]["epreuves_open"] == []
+        assert _ajout(client, cid).status_code == 409
+
+
+def test_open_indique_par_le_rappel(client):  # noqa: F811
+    """Sabre M17/M20 : « open » n'est écrit que sous le titre de la section N2."""
+    n2 = "TIREURS QUALIFIÉS -- N2 (LISTE NATIONALE FFE)"
+    rappel = (f"Hommes\n• {n2}\n  Compétition open -- sous condition d'avoir participé à une épreuve"
+              f"\n• TIREURS REMPLAÇANTS\n  En cas de désistement\n\nDames\n• {n2}\n  Liste FFE")
+    cid = _envoi(client, ["MARTIN Luc/Reims/H", "PETIT Eva/Metz/D"], sections={"H": n2, "D": n2},
+                 rappel=rappel)["competition_id"]
+    assert _comps(client)[cid]["epreuves_open"] == [{"genre": "H", "section": n2}]
+
+
+def test_veterans_open_par_categorie(client):  # noqa: F811
+    """Épée Hommes : V1 à quota, V4 open, dans la même compétition."""
+    v1, v4 = "Quota LREGE (régional) — V1", "Open (référence) — V4"
+    cid = _envoi(client, ["MARTIN Luc/Reims/H"], sections={"H": v1}, rappel="")["competition_id"]
+    conn = get_connection()
+    conn.execute("INSERT INTO qualifie(competition_id,club_id,nom,prenom,genre,section) "
+                 "SELECT competition_id,club_id,'VIEUX','Paul','H',? FROM qualifie", (v4,))
+    conn.commit(); conn.close()
+    assert _ajout(client, cid, genre="H", section=v1).status_code == 400
+    assert _ajout(client, cid, genre="H", section=v4).status_code == 201
+
+
+def test_reimport_devenu_quota_ou_titre_accentue(client, comp):  # noqa: F811
+    _ajout(client, comp)
+    accents = "ÉPREUVE OPEN -- TIREURS DU CLASSEMENT RÉGIONAL"
+    _envoi(client, ["MARTIN Luc/Reims/H", "PETIT Eva/Metz/D"], sections={"H": QUOTA, "D": accents})
+    t = next(t for t in _ligne(client, comp)["attendus"] if t["nom"] == "DURAND")
+    assert t["section"] == accents
+    _envoi(client, ["MARTIN Luc/Reims/H", "PETIT Eva/Metz/D"], sections={"H": QUOTA, "D": QUOTA},
+           rappel="Quota pour tous")
+    assert _ajout(client, comp, nom="Autre", section=accents).status_code == 409
+
+
+@pytest.mark.parametrize("kw", [{"nom": " "}, {"prenom": ""}, {"nom": 3}, {"nom": "x" * 101}, {"genre": ""}, {"section": None},
                                 {"club_id": None}, {"club_id": 999}, {"presence": "zz"}])
 def test_saisies_refusees(client, comp, kw):  # noqa: F811
     assert _ajout(client, comp, **kw).status_code == 400
