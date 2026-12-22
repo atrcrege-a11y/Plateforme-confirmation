@@ -190,3 +190,39 @@ def test_rappel_quotas_transmis_par_selecge(client):
     conn = get_connection(os.environ["PLATEFORME_DB"])
     assert conn.execute("SELECT rappel FROM competition").fetchone()[0] == "corrigé à la main"
     conn.close()
+
+
+def _finale(arme, nom_tireur):
+    return {"competition": {"nom": "1/4 Finale", "categorie": "M15", "format": "individuel",
+                            "arme": arme, "date": "31/01/2027", "date_limite": "15/01/2027"},
+            "qualifies": [{"nom": nom_tireur, "prenom": "X", "club": "Metz", "genre": "H"}]}
+
+
+def _armes_et_tireurs():
+    conn = get_connection()
+    try:
+        return [tuple(r) for r in conn.execute(
+            "SELECT co.arme, q.nom FROM competition co JOIN qualifie q ON q.competition_id = co.id "
+            "ORDER BY co.id, q.id")]
+    finally:
+        conn.close()
+
+
+def test_meme_nom_meme_date_deux_armes_ne_fusionnent_pas(client):
+    ids = [client.post(f"/api/import/{TOKEN}", json=_finale(a, n)).get_json()["competition_id"]
+           for a, n in (("sabre", "SAB"), ("E", "EPE"), ("S", "SAB"), ("épée", "EPE"))]
+    assert ids[0] == ids[2] != ids[1] == ids[3]  # ré-imports rattachés à la bonne arme
+    assert _armes_et_tireurs() == [("sabre", "SAB"), ("epee", "EPE")]
+
+
+def test_import_sans_arme(client):
+    a = client.post(f"/api/import/{TOKEN}", json=_finale(None, "T")).get_json()["competition_id"]
+    # ancienne compétition sans arme : reprise par l'envoi qui la précise
+    assert client.post(f"/api/import/{TOKEN}", json=_finale("sabre", "T")).get_json()["competition_id"] == a
+    # envoi sans arme, une seule compétition possible : rattaché, arme conservée
+    assert client.post(f"/api/import/{TOKEN}", json=_finale(None, "T")).get_json()["competition_id"] == a
+    assert _armes_et_tireurs() == [("sabre", "T")]
+    # deux armes possibles : refusé plutôt que mélangé
+    client.post(f"/api/import/{TOKEN}", json=_finale("epee", "T"))
+    r = client.post(f"/api/import/{TOKEN}", json=_finale("", "T"))
+    assert r.status_code == 400 and "arme" in r.get_json()["error"]
