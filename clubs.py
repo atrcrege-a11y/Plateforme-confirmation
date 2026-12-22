@@ -195,15 +195,16 @@ def supprimer(conn, club_id):
 def exporter_xlsx(conn):
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    from classeur import ajouter_ligne
     wb = Workbook()
     ws = wb.active
     ws.title = "Clubs"
-    ws.append(list(COLONNES) + ["À renseigner"])
+    ajouter_ligne(ws, list(COLONNES) + ["À renseigner"])
     lib = dict(ARMES)
     for c in ws[1]:
         c.font = Font(bold=True)
     for c in lister(conn):
-        ws.append([c["nom"], c["correspondant"] or "", c["email"] or "", c["email2"] or "",
+        ajouter_ligne(ws, [c["nom"], c["correspondant"] or "", c["email"] or "", c["email2"] or "",
                    ", ".join(lib[a] for a in c["armes"]),
                    "oui (adresse provisoire)" if c["a_renseigner"] else ""])
     for col, larg in zip("ABCDEF", (42, 28, 36, 36, 28, 24)):

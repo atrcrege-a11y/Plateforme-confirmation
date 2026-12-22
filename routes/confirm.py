@@ -1,13 +1,14 @@
 """routes/confirm.py — Lecture + enregistrement des confirmations (2.2)."""
-import datetime
 
 from flask import Blueprint, jsonify, request, abort, render_template
 
 from db import get_connection
-from arbitrage import calculer_arbitres_requis, NIVEAUX_ARBITRE
+from arbitrage import calculer_arbitres_requis
 from champs import champs_tireur
 from mailer import notifier_confirmation, notifier_accuse_club, noter_envoi
 from evenement import confirmations_liees
+from saisie import SaisieInvalide, limite_depassee, valider, version
+from horloge import horodatage
 
 bp = Blueprint("confirm", __name__)
 
@@ -75,6 +76,8 @@ def lire_confirmation(token):
             "club": {"id": club["id"], "nom": club["nom"]},
             "statut": conf["statut"],
             "archivee": bool(comp["archivee"]),
+            "close": limite_depassee(comp["date_limite"]),
+            "version": version(conf),
             "arbitrage": {
                 "arbitres_requis": bool(comp["arbitres_requis"]),
                 "type_arbitrage": comp["type_arbitrage"],
@@ -118,6 +121,16 @@ def enregistrer_confirmation(token):
         comp = _row(conn, "SELECT categorie, nom, archivee, rappel, date_limite FROM competition WHERE id = ?", (comp_id,))
         if comp["archivee"]:
             abort(409, description="Compétition archivée : confirmation close")
+        if limite_depassee(comp["date_limite"]):
+            abort(409, description="La date limite est dépassée : les réponses sont closes. "
+                                   "Contactez le secrétariat de la Ligue.")
+        if "version" in data and data["version"] != version(conf):
+            abort(409, description="Vos réponses ont été modifiées depuis l'ouverture de cette "
+                                   "page. Rechargez-la avant de valider.")
+        try:
+            participations, arbitres = valider(participations, arbitres)
+        except SaisieInvalide as e:
+            abort(400, description=str(e))
         if not participations:
             abort(400, description="Choisis « Confirmé » ou « Désisté » pour au moins un tireur.")
         club = _row(conn, "SELECT nom, email, email2 FROM club WHERE id = ?", (club_id,))
@@ -136,9 +149,6 @@ def enregistrer_confirmation(token):
             if hors_perimetre:
                 abort(403, description=f"Tireur(s) hors de votre périmètre : {hors_perimetre}")
 
-        for a in arbitres:
-            if a.get("niveau") not in NIVEAUX_ARBITRE:
-                abort(400, description=f"Niveau d'arbitre invalide : {a.get('niveau')!r}")
         requis = [c["key"] for c in champs_tireur(comp["categorie"], comp["nom"]) if c.get("required")]
         for p in participations:
             if p.get("present"):
@@ -166,7 +176,7 @@ def enregistrer_confirmation(token):
         conn.execute(
             "UPDATE confirmation SET statut='confirmee', date_confirmation=?, confirme_par_email=?"
             " WHERE id=?",
-            (datetime.datetime.now().isoformat(timespec="seconds"),
+            (horodatage(),
              data.get("confirme_par_email"), conf["id"]),
         )
         conn.commit()
@@ -208,6 +218,7 @@ def enregistrer_confirmation(token):
         return jsonify({
             "statut": "confirmee",
             "modification": est_modification,
+            "version": version(_confirmation(conn, token)),
             "tireurs_enregistres": len(participations),
             "arbitres_enregistres": len(arbitres),
             # Détail pour l'écran de fin côté club (Clément, 2026-12-19)

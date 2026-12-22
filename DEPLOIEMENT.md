@@ -70,37 +70,40 @@ Vérifier : ouvrir `https://<pseudo>.pythonanywhere.com/health` → doit renvoye
 `{"status":"ok",...}`.
 
 ## 7. Dashboard
-Ton accès permanent (à garder pour toi) :
+Accès par compte (e-mail et mot de passe) sur `https://<pseudo>.pythonanywhere.com/dashboard`.
+Créer un compte (le mot de passe est demandé sans s'afficher) :
+```bash
+cd ~/plateforme-confirmation && .venv/bin/python -c "import prod_settings, sys, creer_compte; sys.argv = ['x', 'adresse@exemple.fr', 'Nom', 'secretariat']; creer_compte.main()"
 ```
-https://<pseudo>.pythonanywhere.com/dashboard/<ADMIN_TOKEN>
-```
-Un mauvais token renvoie 404 (le dashboard n'est pas découvrable).
+Chacun change ensuite son mot de passe avec le lien « Mot de passe ». Cinq échecs de
+connexion de suite bloquent l'accès pendant 15 minutes.
 
-## 8. Rappels automatiques (tâche planifiée)
-Onglet *Tasks* → *Scheduled tasks* → créer une tâche **quotidienne** (ex. 07:00) :
-```
-/home/<pseudo>/plateforme-confirmation/.venv/bin/python /home/<pseudo>/plateforme-confirmation/cron_rappels.py
-```
-Elle relance les clubs non confirmés ou partiels à J-10, J-7 et J-3 de la date
-limite. Chaque relance part une seule fois ; un jour manqué ou un envoi en échec
-est rattrapé au passage suivant. La sortie est consultable dans le log de la tâche.
+## 8. Rappels automatiques (cron-job.org)
+L'offre gratuite de PythonAnywhere n'a pas de tâches planifiées : cron-job.org appelle
+chaque jour à 7 h (heure de Paris) `https://<pseudo>.pythonanywhere.com/cron/rappels/<ADMIN_TOKEN>`.
+Les clubs non confirmés ou partiels sont relancés à J-10, J-7 et J-3 de la date limite.
+Chaque relance part une seule fois ; un jour manqué ou un envoi en échec est rattrapé au
+passage suivant. Après une coupure du site, vérifier que la tâche est toujours active.
+
+Après la date limite, la page des clubs passe en lecture seule. Le secrétariat peut encore
+corriger depuis le tableau de bord. Pour rouvrir, renvoyer la sélection depuis SelecGE avec
+une date limite plus tardive.
 
 ## 9. Vérification finale
 - `/health` répond ✓
-- Dashboard accessible avec ton token, 404 sinon ✓
+- `/dashboard` renvoie vers la page de connexion ✓
 - Un lien club `/c/<token>` s'ouvre (après import de données réelles) ✓
-- Tâche planifiée : la lancer une fois à la main (*Run now*) et lire le log ✓
+- Tâche cron-job.org : la lancer une fois à la main, réponse 200 ✓
 
 ---
 
-## Données réelles (prérequis pour un usage réel)
-La base déployée est **vide**. Il manque un import des compétitions, clubs et
-qualifiés depuis l'export SelecGE → **tâche suivante à cadrer** (format de
-l'export ? CSV/Excel/JSON ?). En attendant, seul `seed_demo.py` (données
-fictives) permet de tester l'interface.
+## Données réelles
+Les compétitions, clubs et tireurs arrivent par le bouton d'envoi de SelecGE
+(`POST /api/import/<ADMIN_TOKEN>`). `seed_demo.py` ne sert qu'aux essais en local.
 
 ## Maintenance
-- **Mettre à jour le code** : `git pull` (ou ré-upload) puis *Reload* la web app.
+- **Mettre à jour le code** : copier la base, `git pull`, lancer `migrate` si le schéma change
+  (commande de la partie 5), puis *Reload*. Le nouveau code peut mettre une minute à apparaître.
 - **Sauvegarde** : télécharger régulièrement `plateforme.db` (onglet *Files*). Avant une
   mise à jour, copier la base hors du dossier du code :
   `mkdir -p ~/sauvegardes && cp plateforme.db ~/sauvegardes/plateforme.db.bak-AAAAMMJJ-motif`.
@@ -122,5 +125,7 @@ fictives) permet de tester l'interface.
   .venv/bin/python -c "import prod_settings, migrate; print('schema', migrate.migrate())"
   touch /var/www/atrcrege_pythonanywhere_com_wsgi.py
   ```
+- **Après une purge de saison** : les anciennes copies (`~/sauvegardes`, fichiers `.bak` du dossier
+  du code, dossier Drive) contiennent encore les données purgées. Les supprimer à la main.
 - **Changer le token admin** : modifier `ADMIN_TOKEN` dans `prod_settings.py` puis *Reload*.
-- **Logs** : onglet *Web* → *Error log* (web) ; onglet *Tasks* (rappels).
+- **Logs** : onglet *Web* → *Error log* (web) ; historique de cron-job.org (rappels).

@@ -124,6 +124,7 @@
 
     // Tireurs du club encore « Sans réponse », par genre (Clément, 2026-12-19)
     function enAttente(){
+      if(FERME) return [];
       return $$(".qp").filter(s => s.value === "attente")
         .map(s => DATA.qualifies.find(q => q.id === +s.dataset.id)).filter(Boolean);
     }
@@ -233,15 +234,23 @@
       majOnglets();
     }
 
-    // Compétition archivée : consultation seule, plus de confirmation possible.
+    // Compétition archivée ou date limite dépassée : consultation seule.
+    const FERME = DATA.archivee || DATA.close;
     function lectureSeule(){
-      $(".cloison").innerHTML = "Cette compétition est <b>terminée et archivée</b> : les confirmations sont closes. Contactez le secrétariat de la Ligue pour toute question.";
-      $$("input, select, textarea").forEach(el => { el.disabled = true; el.style.opacity = ".5"; });
-      const st = $(".statut"); st.textContent = "Archivée"; st.className = "badge statut";
+      $(".cloison").innerHTML = (DATA.archivee
+        ? "Cette compétition est <b>terminée et archivée</b> : les confirmations sont closes."
+        : "<b>La date limite est dépassée</b> : vos réponses sont affichées mais ne peuvent plus être modifiées.")
+        + " Contactez le secrétariat de la Ligue pour toute question.";
+      $$("input, select, textarea, .arbitres button").forEach(el => { el.disabled = true; el.style.opacity = ".5"; });
+      $$(".tabcount").forEach(el => { el.innerHTML = ""; });
+      const st = $(".statut");
+      if(DATA.archivee){ st.textContent = "Archivée"; st.className = "badge statut"; }
+      else if(DATA.statut !== "confirmee"){ st.textContent = "Close sans réponse"; st.className = "badge statut ko"; }
     }
 
     // Saisie prête à envoyer, ou {erreur}. Préfixe le nom de la compétition si plusieurs.
     function preparer(){
+      if(FERME) return { parts: [], arbitres: [] };
       const pref = multi ? `${nomComp} : ` : "";
       const parts = [];
       $$(".qp").forEach(sel => {
@@ -268,11 +277,13 @@
     async function envoyer(saisie){
       const r = await fetch(`/api/confirm/${token}`, {
         method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ participations: saisie.parts, arbitres: saisie.arbitres })
+        body: JSON.stringify({ participations: saisie.parts, arbitres: saisie.arbitres, version: DATA.version })
       });
       if(r.status === 403) throw new Error((multi ? nomComp + " : " : "") + "action refusée, un tireur hors de votre périmètre.");
-      if(!r.ok) throw new Error((multi ? nomComp + " : " : "") + "erreur lors de l'enregistrement.");
-      return r.json();
+      const d = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error((multi ? nomComp + " : " : "") + (d.error || "erreur lors de l'enregistrement."));
+      DATA.version = d.version;
+      return d;
     }
 
     // Écran de fin : détail de ce qui a été enregistré (Clément, 2026-12-19)
@@ -308,7 +319,7 @@
       </div>`;
     }
 
-    return { root, DATA, nom: nomComp, format: DATA.competition.format, rendu, lectureSeule,
+    return { root, DATA, nom: nomComp, format: DATA.competition.format, rendu, lectureSeule, ferme: FERME,
              preparer, envoyer, recapHTML, enAttente, allerOnglet };
   }
 
@@ -372,7 +383,7 @@
     const done = document.getElementById("done"); done.style.display = "block";
     const multi = BLOCS.length > 1;
     done.innerHTML = (multi ? `<div class="card"><div class="done-icon">✓</div><h1>Participations enregistrées</h1>
-        <p class="mut" style="margin:4px 0 0">${esc(BLOCS[0].DATA.club.nom)} · ${BLOCS.map(b => esc(b.nom)).join(" + ")}</p></div>` : "")
+        <p class="mut" style="margin:4px 0 0">${esc(BLOCS[0].DATA.club.nom)} · ${BLOCS.filter(b => !b.ferme).map(b => esc(b.nom)).join(" + ")}</p></div>` : "")
       + recaps.join("")
       + '<button class="btn" id="btnModifier" style="margin-top:4px">Modifier mes réponses</button>';
     document.getElementById("btnModifier").addEventListener("click", () => location.reload());
@@ -407,7 +418,11 @@
     document.getElementById("loading").style.display = "none";
     document.getElementById("app").style.display = "block";
     BLOCS.forEach(b => b.rendu());
-    if(principal.archivee){ BLOCS[0].lectureSeule(); document.getElementById("btnConfirmer").style.display = "none"; }
+    BLOCS.filter(b => b.ferme).forEach(b => b.lectureSeule());
+    if(BLOCS.every(b => b.ferme)){
+      document.getElementById("btnConfirmer").style.display = "none";
+      document.getElementById("intro").style.display = "none";
+    }
   }
 
   document.getElementById("btnConfirmer").addEventListener("click", () => confirmer());

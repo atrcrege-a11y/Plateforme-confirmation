@@ -1,11 +1,12 @@
 """routes/clubs.py — Page « Clubs » : adresses des clubs, export/import Excel."""
-import datetime
 
 from flask import Blueprint, jsonify, render_template, Response, request, abort
 
 from db import get_connection
 import auth
 import clubs
+
+from horloge import aujourdhui
 
 bp = Blueprint("clubs", __name__)
 
@@ -94,7 +95,7 @@ def api_export():
         data = clubs.exporter_xlsx(conn)
     finally:
         conn.close()
-    nom = f"clubs_{datetime.date.today().isoformat()}.xlsx"
+    nom = f"clubs_{aujourdhui().isoformat()}.xlsx"
     return Response(data, mimetype=_XLSX,
                     headers={"Content-Disposition": f'attachment; filename="{nom}"'})
 

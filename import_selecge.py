@@ -31,9 +31,10 @@ Un tireur absent d'un ré-import n'est pas supprimé : il est marqué
 (`qualifie.absent_import`) et le secrétariat le retire ou le garde depuis le
 tableau de bord (reprise.py).
 """
-import datetime
 import os
 import secrets
+
+from horloge import horodatage
 
 FORMATS = ("individuel", "equipe")
 TYPES_ARBITRAGE = ("none", "standard", "master")
@@ -217,7 +218,7 @@ def marquer_absents(conn, comp_id, recus, genres):
     if not recus:  # envoi vide : on ne conclut rien
         return 0
     n = 0
-    quand = datetime.datetime.now().isoformat(timespec="seconds")
+    quand = horodatage()
     for r in conn.execute("SELECT id, genre FROM qualifie WHERE competition_id=?",
                           (comp_id,)).fetchall():
         if r["id"] in recus or (genres and r["genre"] and r["genre"] not in genres):
@@ -238,7 +239,7 @@ def _ensure_confirmation(conn, comp_id, club_id, stats):
     token = secrets.token_urlsafe(24)
     conn.execute(
         "INSERT INTO confirmation(competition_id, club_id, token, cree_le) VALUES (?,?,?,?)",
-        (comp_id, club_id, token, datetime.datetime.now().isoformat(timespec="seconds")),
+        (comp_id, club_id, token, horodatage()),
     )
     stats["confirmations_creees"] += 1
 
