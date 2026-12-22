@@ -12,10 +12,11 @@ class RepriseRefusee(Exception):
     pass
 
 
-def _absents(conn, comp_id, ids):
+def _absents(conn, comp_id, ids, ou_ajoutes=False):
     ids = {i for i in ids if isinstance(i, int)}
     return [r for r in conn.execute(
-        "SELECT id, club_id FROM qualifie WHERE competition_id=? AND absent_import IS NOT NULL",
+        "SELECT id, club_id FROM qualifie WHERE competition_id=? AND (absent_import IS NOT NULL"
+        + (" OR ajoute_par IS NOT NULL)" if ou_ajoutes else ")"),
         (comp_id,)).fetchall() if r["id"] in ids]
 
 
@@ -28,9 +29,10 @@ def garder(conn, comp_id, ids):
 
 
 def retirer(conn, comp_id, ids):
-    """Retire des tireurs absents du dernier envoi, avec leur réponse. Un club sans
-    aucun autre tireur quitte la compétition. Les tireurs non marqués sont ignorés."""
-    lignes = _absents(conn, comp_id, ids)
+    """Retire des tireurs absents du dernier envoi ou ajoutés à la main, avec leur
+    réponse. Les tireurs de la sélection SelecGE en cours sont ignorés. Un club sans
+    aucun autre tireur quitte la compétition."""
+    lignes = _absents(conn, comp_id, ids, ou_ajoutes=True)
     for r in lignes:
         conn.execute("DELETE FROM participation_tireur WHERE qualifie_id=?", (r["id"],))
         conn.execute("DELETE FROM qualifie WHERE id=?", (r["id"],))
@@ -94,7 +96,11 @@ def reporter_date(conn, nouvelle_id):
     recus, genres = set(), set()
     for q in conn.execute("SELECT * FROM qualifie WHERE competition_id=? AND absent_import IS NULL",
                           (nouvelle_id,)).fetchall():
-        recus.add(_upsert_qualifie(conn, anc_id, q["club_id"], dict(q), stats))
+        qid = _upsert_qualifie(conn, anc_id, q["club_id"], dict(q), stats)
+        if q["ajoute_par"]:  # ajouté à la main : le reste après le report
+            conn.execute("UPDATE qualifie SET ajoute_par=?, ajoute_le=? WHERE id=?",
+                         (q["ajoute_par"], q["ajoute_le"], qid))
+        recus.add(qid)
         genres.add(q["genre"])
         _ensure_confirmation(conn, anc_id, q["club_id"], stats)
     if n["genre"] == "HD" or None in genres:

@@ -98,9 +98,11 @@ def agreger(conn, archivees=False, saison=None):
                 {"qualifie_id": q["id"], "nom": q["nom"], "prenom": q["prenom"],
                  "section": q["section"], "equipe": q["equipe"], "rang": q["rang"],
                  "genre": q["genre"], "rang_label": q["rang_label"],
-                 "absent_import": q["absent_import"]}
+                 "absent_import": q["absent_import"], "ajoute_par": q["ajoute_par"],
+                 "ajoute_le": q["ajoute_le"]}
                 for q in conn.execute(
-                    "SELECT id, nom, prenom, section, equipe, rang, genre, rang_label, absent_import FROM qualifie "
+                    "SELECT id, nom, prenom, section, equipe, rang, genre, rang_label, absent_import, "
+                    "       ajoute_par, ajoute_le FROM qualifie "
                     "WHERE competition_id = ? AND club_id = ? ORDER BY equipe, rang, nom",
                     (comp["id"], cf["club_id"]),
                 ).fetchall()
