@@ -69,11 +69,11 @@ def agreger(conn, archivees=False, saison=None):
             ).fetchone()["n"]
             # Noms des arbitres déclarés, visibles au tableau de bord (Clément, 2026-12-19)
             liste_arbitres = [
-                {"nom": a["nom"], "prenom": a["prenom"], "club": a["club"],
+                {"id": a["id"], "nom": a["nom"], "prenom": a["prenom"], "club": a["club"],
                  "niveau": a["niveau"],
                  "niveau_label": NIVEAUX_LIBELLES.get(a["niveau"], a["niveau"] or "")}
                 for a in conn.execute(
-                    "SELECT nom, prenom, club, niveau FROM arbitre "
+                    "SELECT id, nom, prenom, club, niveau FROM arbitre "
                     "WHERE confirmation_id = ? ORDER BY nom, prenom",
                     (cf["id"],),
                 ).fetchall()
@@ -181,7 +181,8 @@ def participations_export(conn, competition_id):
         "FROM arbitre a "
         "JOIN confirmation cf ON cf.id = a.confirmation_id "
         "JOIN club cl ON cl.id = cf.club_id "
-        "WHERE cf.competition_id = ? AND cf.statut = 'confirmee' "
+        # Même d'un club encore en attente : le secrétariat a pu l'ajouter
+        "WHERE cf.competition_id = ? "
         "ORDER BY cl.nom, a.nom",
         (competition_id,),
     ).fetchall()

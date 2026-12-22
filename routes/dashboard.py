@@ -242,6 +242,35 @@ def ajouter_tireur(comp_id):
         conn.close()
 
 
+@bp.route("/api/dashboard/arbitres/<int:confirmation_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def ajouter_arbitre(confirmation_id):
+    """Arbitre ajouté en dépannage pour un club (sinon le club le saisit par son lien)."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, description="Demande incomplète")
+    conn = get_connection()
+    try:
+        return jsonify(ajouts.ajouter_arbitre(
+            conn, confirmation_id, data, auth.utilisateur_courant()["email"])), 201
+    except ajouts.AjoutRefuse as e:
+        return jsonify({"error": str(e), "a_confirmer": e.a_confirmer}), e.code
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/arbitres/<int:arbitre_id>/retirer", methods=["POST"])
+@auth.api_auth(*VUE)
+def retirer_arbitre(arbitre_id):
+    conn = get_connection()
+    try:
+        return jsonify(ajouts.retirer_arbitre(conn, arbitre_id, auth.utilisateur_courant()["email"]))
+    except ajouts.AjoutRefuse as e:
+        return jsonify({"error": str(e)}), e.code
+    finally:
+        conn.close()
+
+
 # ── Écarts avec le dernier envoi SelecGE ──────────────────────────
 
 @bp.route("/api/dashboard/absents/<int:comp_id>", methods=["POST"])

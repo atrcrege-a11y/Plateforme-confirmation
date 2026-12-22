@@ -31,6 +31,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='arbitres.js') }}"></script>
 <script>
   function esc(s){ return (s==null?"":String(s)).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
   // Date ISO -> français JJ/MM/AAAA (+ HH:MM si présent) ; inchangé sinon
@@ -238,13 +239,14 @@
         : '<p class="mut" style="margin:6px 0">Aucun qualifié importé pour ce club.</p>';
       // Arbitres déclarés par le club (Clément, 2026-12-19)
       const arbs = k.liste_arbitres || [];
-      const subArb = arbs.length
+      arbs.forEach(a => { NOMS_ARB[a.id] = `${a.nom} ${a.prenom}`; });
+      const tableArb = retirable => arbs.length
         ? `<table class="sub" style="margin-top:10px">
              <thead><tr><th>Arbitre</th><th>Niveau</th><th>Club de l'arbitre</th></tr></thead>
-             <tbody>${arbs.map(a => `<tr><td>${esc(a.nom)} ${esc(a.prenom)}</td><td>${esc(a.niveau_label || '—')}</td><td>${esc(a.club || '—')}</td></tr>`).join("")}</tbody>
+             <tbody>${arbs.map(a => `<tr><td>${esc(a.nom)} ${esc(a.prenom)}${retirable ? ` <button style="${BTN};font-size:12px;padding:2px 9px" onclick="retirerArbitre(${a.id})">Retirer</button>` : ''}</td><td>${esc(a.niveau_label || '—')}</td><td>${esc(a.club || '—')}</td></tr>`).join("")}</tbody>
            </table>`
         : (conf ? '<p class="mut" style="margin:10px 0 0">Aucun arbitre déclaré.</p>' : '');
-      ARBS[k.confirmation_id] = subArb;
+      ARBS[k.confirmation_id] = tableArb(false);  // sans bouton pendant une correction en cours
       return `<tr class="clubrow" onclick="this.classList.toggle('open');this.nextElementSibling.classList.toggle('open')">
         <td><span class="caret">▸</span> ${esc(k.club)}</td>
         <td style="white-space:nowrap"><span class="badge ${stCls}" title="${stTitre}">${stLib}</span></td>
@@ -257,7 +259,7 @@
           <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div>
           ${k.mail_erreur && !c.archivee && !k.a_renseigner ? `<div style="font-size:12px;margin-top:3px;color:var(--err)" title="${esc(k.mail_erreur).replace(/"/g, '&quot;')}">⚠ ${esc(k.mail_objet)} : mail en échec le ${esc(dateFR(k.mail_le))}</div>` : ''}</td>
       </tr>
-      <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}${subArb}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
+      <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}${tableArb(!c.archivee)}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button> <button onclick="ouvrirArbitre(${k.confirmation_id})" style="${BTN}">+ Ajouter un arbitre</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div><div id="arb-${k.confirmation_id}"></div></td></tr>`;
     }).join("");
     div.innerHTML = `
       <div class="head">
@@ -401,7 +403,55 @@
     (det || document.getElementById('comp-'+id)).scrollIntoView({block: 'center'});
   }
 
-  const CLUBS = {}, ARBS = {};
+  // Arbitre ajouté en dépannage : normalement le club le saisit par son lien (Clément, 2026-12-22)
+  function ouvrirArbitre(confId){
+    const box = document.getElementById('arb-'+confId);
+    if(box.innerHTML){ box.innerHTML = ''; return; }
+    const lab = (titre, html) => `<label style="${CHAMP_CSS}">${titre}${html}</label>`;
+    const champ = (nom, v) => `<input name="${nom}" maxlength="100" autocomplete="off" value="${esc(v || '').replace(/"/g, '&quot;')}" style="${SAISIE_CSS}">`;
+    box.innerHTML = `<form style="margin-top:10px;padding:12px;border:1px solid var(--bord);border-radius:9px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--txt)">
+        ${lab('Nom', champ('nom'))}${lab('Prénom', champ('prenom'))}
+        ${lab('Niveau', `<select name="niveau" style="${SAISIE_CSS}"><option value="">Choisir…</option>${Arbitres.NIVEAUX.map(n => `<option value="${n.value}">${n.label}</option>`).join('')}</select>`)}
+        ${lab("Club de l'arbitre", champ('club', CLUBS[confId].club))}
+      </div>
+      <p class="mut" style="font-size:12px;margin:10px 0">En dépannage : le club saisit normalement ses arbitres lui-même, par son lien. Aucun mail ne part à l'ajout.</p>
+      <button type="submit" style="${BTN}">Ajouter</button>
+      <button type="button" onclick="ouvrirArbitre(${confId})" style="${BTN}">Annuler</button>
+      <span class="msg" role="alert" style="margin-left:8px;font-size:13px;color:var(--err)"></span></form>`;
+    const form = box.firstElementChild;
+    form.addEventListener('submit', e => { e.preventDefault(); envoyerArbitre(confId, form); });
+    form.elements.nom.focus();
+  }
+  async function envoyerArbitre(confId, form, forcer){
+    const d = {...Object.fromEntries(new FormData(form)), forcer: !!forcer};
+    const msg = form.querySelector('.msg'), bouton = form.querySelector('[type=submit]');
+    bouton.disabled = true; msg.textContent = '';
+    const r = await fetch('/api/dashboard/arbitres/'+confId, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)})
+      .catch(() => null);
+    const rep = r ? await r.json().catch(() => ({})) : {error: 'connexion impossible'};
+    bouton.disabled = false;
+    if(!r || !r.ok){
+      if(rep.a_confirmer && !forcer && confirm(rep.error + '.\n\nL\'ajouter quand même ?')) return envoyerArbitre(confId, form, true);
+      msg.textContent = rep.error || 'Erreur ' + r.status;
+      return;
+    }
+    await charger();
+    rouvrir(confId);
+  }
+  async function retirerArbitre(id){
+    if(!confirm(`Retirer l'arbitre ${NOMS_ARB[id]} de ce club ?`)) return;
+    const d = await poster(`/api/dashboard/arbitres/${id}/retirer`);
+    if(d){ await charger(); rouvrir(d.confirmation_id); }
+  }
+  function rouvrir(confId){
+    const det = document.getElementById('det-'+confId);
+    if(!det) return;
+    det.parentElement.classList.add('open'); det.parentElement.previousElementSibling.classList.add('open');
+    det.scrollIntoView({block: 'center'});
+  }
+
+  const CLUBS = {}, ARBS = {}, NOMS_ARB = {};
   async function envoyerLien(confId){
     const k = CLUBS[confId] || {}, msg = document.getElementById('lien-'+confId);
     if(!k.adresses || !k.adresses.length){ msg.textContent = "Aucune adresse : renseignez-la dans la page Clubs."; msg.style.color = "var(--err)"; return; }

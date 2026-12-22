@@ -1,9 +1,13 @@
-"""ajouts.py — Tireurs ajoutés à la main par le secrétariat (hors sélection SelecGE).
+"""ajouts.py — Tireurs (hors sélection SelecGE) et arbitres ajoutés par le secrétariat.
 
 Épreuves open : un club peut demander au secrétariat d'inscrire un tireur absent
 de la liste (Clément, 2026-12-22). Impossible sur une épreuve à quota. Le tireur rejoint
 la compétition comme les autres. `qualifie.ajoute_par` le distingue : un ré-import SelecGE ne le signale
 pas « absent du dernier envoi », et le secrétariat peut le retirer.
+
+Arbitres : le club les saisit lui-même par son lien ; l'ajout par le secrétariat est
+un dépannage (Clément, 2026-12-22). Possible aussi sur une épreuve à quota : le quota
+ne concerne que les tireurs.
 """
 import re
 
@@ -11,7 +15,7 @@ from champs import champs_tireur
 from clubs import cle
 from horloge import horodatage
 from import_selecge import _ensure_confirmation
-from saisie import SaisieInvalide, _texte, valider
+from saisie import MAX_ARBITRES, SaisieInvalide, _texte, valider
 
 _OPEN = re.compile(r"\bopen\b", re.IGNORECASE)
 _GENRES = {"Hommes": "H", "Dames": "D"}
@@ -142,3 +146,66 @@ def ajouter(conn, comp_id, data, par):
     conn.commit()
     return {"qualifie_id": qid, "confirmation_id": conf_id, "nom": nom, "prenom": prenom,
             "club": club["nom"], "club_ajoute": bool(stats["confirmations_creees"])}
+
+
+def _tracer(conn, conf_id, par):
+    """Comme une correction : une page club déjà ouverte devra être rechargée, sinon
+    son envoi rétablirait l'ancienne liste d'arbitres. Le statut du club ne change pas."""
+    conn.execute("UPDATE confirmation SET corrige_par=?, date_correction=? WHERE id=?",
+                 (par, horodatage(), conf_id))
+
+
+def ajouter_arbitre(conn, conf_id, data, par):
+    """Ajoute un arbitre à un club de la compétition. Aucun mail n'est envoyé."""
+    conf = conn.execute(
+        "SELECT cf.competition_id, co.archivee FROM confirmation cf "
+        "JOIN competition co ON co.id=cf.competition_id WHERE cf.id=?", (conf_id,)).fetchone()
+    if conf is None:
+        raise AjoutRefuse("Club introuvable dans cette compétition", 404)
+    if conf["archivee"]:
+        raise AjoutRefuse("Compétition archivée : restaurez-la pour ajouter un arbitre", 409)
+    if not data.get("niveau"):
+        raise AjoutRefuse("Choisissez le niveau de l'arbitre")
+    try:
+        _, (a,) = valider([], [data])
+    except SaisieInvalide as e:
+        raise AjoutRefuse(str(e))
+    a["nom"] = a["nom"].upper()
+    if not cle(a["nom"]) or not cle(a["prenom"]):
+        raise AjoutRefuse("Nom et prénom sont obligatoires")
+
+    declares = conn.execute(
+        "SELECT a.nom, a.prenom, a.confirmation_id, cl.nom AS club FROM arbitre a "
+        "JOIN confirmation cf ON cf.id=a.confirmation_id JOIN club cl ON cl.id=cf.club_id "
+        "WHERE cf.competition_id=?", (conf["competition_id"],)).fetchall()
+    if sum(d["confirmation_id"] == conf_id for d in declares) >= MAX_ARBITRES:
+        raise AjoutRefuse(f"Trop d'arbitres ({MAX_ARBITRES} maximum)", 409)
+    homonymes = [d for d in declares
+                 if (cle(d["nom"]), cle(d["prenom"])) == (cle(a["nom"]), cle(a["prenom"]))]
+    if any(d["confirmation_id"] == conf_id for d in homonymes):
+        raise AjoutRefuse(f"{a['nom']} {a['prenom']} est déjà arbitre pour ce club", 409)
+    if homonymes and not data.get("forcer"):
+        raise AjoutRefuse(f"{a['nom']} {a['prenom']} est déjà arbitre pour le club "
+                          f"{homonymes[0]['club']}", 409, a_confirmer=True)
+
+    aid = conn.execute(
+        "INSERT INTO arbitre(confirmation_id, nom, prenom, club, niveau) VALUES (?,?,?,?,?)",
+        (conf_id, a["nom"], a["prenom"], a["club"], a["niveau"])).lastrowid
+    _tracer(conn, conf_id, par)
+    conn.commit()
+    return {"arbitre_id": aid, "confirmation_id": conf_id, **a}
+
+
+def retirer_arbitre(conn, arbitre_id, par):
+    a = conn.execute(
+        "SELECT a.confirmation_id, co.archivee FROM arbitre a "
+        "JOIN confirmation cf ON cf.id=a.confirmation_id "
+        "JOIN competition co ON co.id=cf.competition_id WHERE a.id=?", (arbitre_id,)).fetchone()
+    if a is None:
+        raise AjoutRefuse("Arbitre introuvable : actualisez la page", 404)
+    if a["archivee"]:
+        raise AjoutRefuse("Compétition archivée : restaurez-la pour retirer un arbitre", 409)
+    conn.execute("DELETE FROM arbitre WHERE id=?", (arbitre_id,))
+    _tracer(conn, a["confirmation_id"], par)
+    conn.commit()
+    return {"confirmation_id": a["confirmation_id"]}
