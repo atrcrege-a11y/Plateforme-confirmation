@@ -6,7 +6,7 @@ from flask import Blueprint, jsonify, request, abort, render_template
 from db import get_connection
 from arbitrage import calculer_arbitres_requis, NIVEAUX_ARBITRE
 from champs import champs_tireur
-from mailer import notifier_confirmation, notifier_accuse_club
+from mailer import notifier_confirmation, notifier_accuse_club, noter_envoi
 from evenement import confirmations_liees
 
 bp = Blueprint("confirm", __name__)
@@ -197,11 +197,13 @@ def enregistrer_confirmation(token):
                                       arbitres_detail, modification=est_modification)
         # Accusé détaillé au club (best-effort, n'altère pas la confirmation)
         from rappels import base_url
-        from clubs import destinataires
-        accuse = notifier_accuse_club(comp["nom"], club["nom"], destinataires(club["email"], club["email2"]),
+        from clubs import adresses_envoi
+        accuse = notifier_accuse_club(comp["nom"], club["nom"], adresses_envoi(club["email"], club["email2"]),
                                       tireurs_detail, arbitres_detail,
                                       lien=f"{base_url()}/c/{token}", rappel=comp["rappel"],
                                       modification=est_modification)
+        noter_envoi(conn, [conf["id"]], "Récapitulatif",
+                    ("club", accuse), ("secrétariat", notif))
 
         return jsonify({
             "statut": "confirmee",

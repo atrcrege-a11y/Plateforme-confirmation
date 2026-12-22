@@ -7,6 +7,7 @@
 <div class="userbar">
   <span class="who">{{ user.nom }}{% if user.role == 'admin' %} (admin){% endif %}</span>
   <a href="/clubs">Clubs</a>
+  <a href="/mot-de-passe">Mot de passe</a>
   <a href="/logout">Déconnexion</a>
   <button class="btn-ghost" onclick="charger()">Actualiser</button>
 </div>
@@ -215,7 +216,7 @@
         : (nSans ? ["Partiel", "info", `Validé, mais ${nSans} tireur(s) sans réponse`] : ["Répondu", "ok", "Tous les tireurs du club ont une réponse"]);
       const COUL = {ok: "var(--ok)", ko: "var(--err)", warn: "var(--warn)"};
       const num = (n, cls) => n ? `<b style="color:${COUL[cls]}">${n}</b>` : '<span class="mut">0</span>';
-      CLUBS[k.confirmation_id] = {club: k.club, comp: c.nom, adresses: [k.email, k.email2].filter(Boolean)};
+      CLUBS[k.confirmation_id] = {club: k.club, comp: c.nom, adresses: k.a_renseigner ? [] : [k.email, k.email2].filter(Boolean)};
       const roster = k.attendus || [], champ = champFor(c.champs);
       ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
       const sub = roster.length
@@ -226,7 +227,7 @@
                  ? '<span class="badge warn">Sans réponse</span>'
                  : (t.present ? '<span class="badge ok">Confirmé</span>' : '<span class="badge ko">Désisté</span>');
                return `<tr>
-                 <td>${esc(t.nom)} ${esc(t.prenom)}</td>
+                 <td>${esc(t.nom)} ${esc(t.prenom)}${t.absent_import ? ' <span class="badge ko">Absent du dernier envoi</span>' : ''}</td>
                  <td>${esc(t.equipe || t.section || '—')}</td>
                  <td>${pres}</td>
                  ${champ ? `<td>${esc(t[champ.key] || '—')}</td>` : ''}
@@ -251,8 +252,9 @@
         <td style="text-align:center">${num(nSans, 'warn')}</td>
         <td style="text-align:center"${arbs.length ? ` title="${esc(arbs.map(a => `${a.nom} ${a.prenom} (${a.niveau_label})`).join('\n')).replace(/"/g, '&quot;')}"` : ''}>${k.arbitres}</td>
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
-        <td onclick="event.stopPropagation()">${c.archivee ? '' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
-          <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div></td>
+        <td onclick="event.stopPropagation()">${c.archivee ? '' : k.a_renseigner ? '<a class="badge warn" href="/clubs" title="Aucun mail ne peut arriver au club">Adresse à renseigner</a>' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
+          <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div>
+          ${k.mail_erreur && !c.archivee && !k.a_renseigner ? `<div style="font-size:12px;margin-top:3px;color:var(--err)" title="${esc(k.mail_erreur).replace(/"/g, '&quot;')}">⚠ ${esc(k.mail_objet)} : mail en échec le ${esc(dateFR(k.mail_le))}</div>` : ''}</td>
       </tr>
       <tr class="detail"><td colspan="8" id="det-${k.confirmation_id}">${sub}${subArb}<div style="margin-top:8px">${c.archivee ? '' : `<button onclick="ouvrirCorrection(${k.confirmation_id})" style="${BTN}">✎ Modifier</button>`}${k.corrige_par ? `<span class="mut" style="margin-left:10px">✎ corrigé par ${esc(k.corrige_par)}${k.date_correction ? ' le '+esc(dateFR(k.date_correction)) : ''}</span>` : ''}</div></td></tr>`;
     }).join("");
@@ -264,6 +266,7 @@
         </div>
         <span class="badge ${complet?'ok':'warn'}">${c.clubs_confirmes}/${c.clubs_total} clubs</span>
       </div>
+      ${ecarts(c)}
       <div class="bar"><i style="width:${pct}%"></i></div>
       <div class="stats">
         <span><b>${attendusTotal}</b> qualifiés attendus</span>
@@ -290,6 +293,36 @@
       </table>
       <p class="mut" style="font-size:12px;margin:8px 0 0"><b>Répondu</b> : tous les tireurs du club ont une réponse · <b>Partiel</b> : le club a validé mais certains tireurs sont restés « Sans réponse » · <b>En attente</b> : le club n'a pas encore validé.</p>`;
     return div;
+  }
+
+  // Écarts avec le dernier envoi SelecGE : le secrétariat décide, rien n'est automatique
+  const ENCART = 'margin:10px 0;padding:10px 12px;border:1px solid var(--warn);border-radius:9px;background:var(--warnbg);font-size:13px';
+  function ecarts(c){
+    if(c.archivee) return '';
+    let h = '';
+    if(c.ancienne_date) h += `<div style="${ENCART}">
+      <b>La date a-t-elle changé ?</b> La même compétition existe déjà au ${esc(dateFR(c.ancienne_date.date) || 'sans date')}.
+      Si c'est un report, ses liens et ses réponses sont conservés avec la nouvelle date.
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button style="${BTN}" onclick="changementDate(${c.id}, true)">Oui, c'est un report</button>
+        <button style="${BTN}" onclick="changementDate(${c.id}, false)">Non, ce sont deux compétitions</button></div></div>`;
+    const abs = c.clubs.flatMap(k => (k.attendus || []).filter(t => t.absent_import).map(t => ({...t, club: k.club})));
+    if(abs.length) h += `<div style="${ENCART}">
+      <b>${abs.length} tireur(s) absent(s) du dernier envoi SelecGE.</b> Les clubs les voient encore.
+      ${abs.map(t => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
+        <span style="flex:1;min-width:200px">${esc(t.nom)} ${esc(t.prenom)} · ${esc(t.club)}${t.saisi ? ` (${t.present ? 'confirmé' : 'désisté'})` : ''}</span>
+        <button style="${BTN}" onclick="traiterAbsents(${c.id}, [${t.qualifie_id}], 'retirer')">Retirer</button>
+        <button style="${BTN}" onclick="traiterAbsents(${c.id}, [${t.qualifie_id}], 'garder')">Garder</button></div>`).join('')}
+      ${abs.length > 1 ? `<button style="${BTN};margin-top:8px" onclick="traiterAbsents(${c.id}, [${abs.map(t => t.qualifie_id)}], 'retirer')">Tout retirer</button>` : ''}</div>`;
+    return h;
+  }
+  async function traiterAbsents(compId, ids, action){
+    if(action === 'retirer' && !confirm(`Retirer ${ids.length} tireur(s) de cette compétition, avec leur réponse ?\nUn club qui n'a plus aucun tireur quitte la compétition.\nCette action est irréversible.`)) return;
+    if(await poster('/api/dashboard/absents/'+compId, {ids, action})) charger();
+  }
+  async function changementDate(compId, meme){
+    if(meme && !confirm("Reporter la compétition existante à la nouvelle date ?\nLes réponses déjà données sont conservées. Les clubs ne sont pas prévenus : renvoyez-leur le lien si besoin.")) return;
+    if(await poster('/api/dashboard/changement-date/'+compId, {meme})) charger();
   }
 
   const CLUBS = {}, ARBS = {};

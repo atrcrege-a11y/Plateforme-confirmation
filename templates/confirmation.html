@@ -289,7 +289,9 @@
         ? `<ul style="margin:0;padding-left:20px;line-height:1.7">${arbs.map(a => `<li>${esc(a.nom)} ${esc(a.prenom)}${a.niveau ? ` <span class="mut">— ${esc(a.niveau)}</span>` : ""}</li>`).join("")}</ul>`
         : '<p class="mut" style="margin:0">Aucun arbitre déclaré.</p>');
       const mail = (res.accuse_club && res.accuse_club.sent && (res.accuse_club.recipients || []).length)
-        ? `<p style="margin:16px 0 0">Un récapitulatif a été envoyé à <b>${res.accuse_club.recipients.map(esc).join(", ")}</b>.</p>` : "";
+        ? `<p style="margin:16px 0 0">Un récapitulatif a été envoyé à <b>${res.accuse_club.recipients.map(esc).join(", ")}</b>.</p>`
+        : (res.accuse_club && !res.accuse_club.sent && !res.accuse_club.dry_run
+          ? '<p style="margin:16px 0 0">Vos réponses sont bien enregistrées, mais le mail récapitulatif n\'a pas pu être envoyé. La Ligue en est informée.</p>' : "");
       const limite = res.date_limite
         ? `Vous pouvez revenir modifier vos réponses avec ce même lien jusqu'à la date limite : <b>${esc(dateFR(res.date_limite))}</b>.`
         : "Vous pouvez revenir modifier vos réponses avec ce même lien.";

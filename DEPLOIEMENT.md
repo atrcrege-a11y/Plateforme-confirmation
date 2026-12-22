@@ -81,8 +81,9 @@ Onglet *Tasks* → *Scheduled tasks* → créer une tâche **quotidienne** (ex. 
 ```
 /home/<pseudo>/plateforme-confirmation/.venv/bin/python /home/<pseudo>/plateforme-confirmation/cron_rappels.py
 ```
-Elle relance chaque jour les clubs non confirmés dont la date limite tombe à
-J-10 / J-7 / J-3. La sortie est consultable dans le log de la tâche.
+Elle relance les clubs non confirmés ou partiels à J-10, J-7 et J-3 de la date
+limite. Chaque relance part une seule fois ; un jour manqué ou un envoi en échec
+est rattrapé au passage suivant. La sortie est consultable dans le log de la tâche.
 
 ## 9. Vérification finale
 - `/health` répond ✓

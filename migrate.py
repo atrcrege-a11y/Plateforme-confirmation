@@ -3,7 +3,7 @@ import os
 import re
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 11  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 12  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -57,6 +57,23 @@ MIGRATIONS = {
     11: [
         "ALTER TABLE confirmation ADD COLUMN lien_envoye_le TEXT",
         "ALTER TABLE confirmation ADD COLUMN lien_envoye_par TEXT",
+    ],
+    12: [  # points 6 et 8 à 13 de l'audit du 22/12/2026
+        "ALTER TABLE competition ADD COLUMN distincte INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE qualifie ADD COLUMN absent_import TEXT",
+        "ALTER TABLE confirmation ADD COLUMN cree_le TEXT",
+        "ALTER TABLE confirmation ADD COLUMN mail_objet TEXT",
+        "ALTER TABLE confirmation ADD COLUMN mail_le TEXT",
+        "ALTER TABLE confirmation ADD COLUMN mail_erreur TEXT",
+        "CREATE TABLE IF NOT EXISTS club_alias ("
+        " cle TEXT PRIMARY KEY,"
+        " club_id INTEGER NOT NULL REFERENCES club(id) ON DELETE CASCADE)",
+        "CREATE TABLE IF NOT EXISTS relance ("
+        " confirmation_id INTEGER NOT NULL REFERENCES confirmation(id) ON DELETE CASCADE,"
+        " palier INTEGER NOT NULL, date_limite TEXT NOT NULL, envoyee_le TEXT NOT NULL,"
+        " PRIMARY KEY (confirmation_id, palier, date_limite))",
+        "CREATE TABLE IF NOT EXISTS echec_connexion ("
+        " email TEXT NOT NULL, ip TEXT NOT NULL, quand REAL NOT NULL)",
     ],
 }
 

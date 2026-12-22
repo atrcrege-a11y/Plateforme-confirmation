@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS competition (
     -- archivage (v6) : masquée du dashboard, lien club en lecture seule
     archivee        INTEGER NOT NULL DEFAULT 0,    -- bool 0/1
     date_archivage  TEXT,
-    rappel          TEXT                           -- v8 : rappel quotas et critères (texte libre)
+    rappel          TEXT,                          -- v8 : rappel quotas et critères (texte libre)
+    distincte       INTEGER NOT NULL DEFAULT 0     -- v12 : 1 = « compétition différente » (pas un changement de date)
 );
 
 -- Armes pratiquées par club (v9) : remplies à chaque import de sélection
@@ -42,6 +43,12 @@ CREATE TABLE IF NOT EXISTS club_arme (
     club_id INTEGER NOT NULL REFERENCES club(id) ON DELETE CASCADE,
     arme    TEXT NOT NULL,                         -- epee | fleuret | sabre | sabre_laser
     PRIMARY KEY (club_id, arme)
+);
+
+-- Anciens noms des clubs renommés (v12) : SelecGE peut encore les envoyer
+CREATE TABLE IF NOT EXISTS club_alias (
+    cle     TEXT PRIMARY KEY,                      -- nom normalisé (clubs.cle)
+    club_id INTEGER NOT NULL REFERENCES club(id) ON DELETE CASCADE
 );
 
 -- Suivi export / purge par saison (v6) -------------------------------
@@ -65,7 +72,8 @@ CREATE TABLE IF NOT EXISTS qualifie (
     equipe          TEXT,                          -- nom d'équipe si format=equipe, sinon NULL
     rang            INTEGER,
     rang_label      TEXT,                          -- 'CL NAT 24' / 'CL GE 3' : rang affiché tel quel (préfixe conservé)
-    genre           TEXT                           -- 'H' | 'D' (onglets H/D page confirmation) ; NULL si non fourni
+    genre           TEXT,                          -- 'H' | 'D' (onglets H/D page confirmation) ; NULL si non fourni
+    absent_import   TEXT                           -- v12 : date de l'envoi SelecGE où le tireur ne figurait plus
 );
 
 -- Acte de confirmation du club (1 par club × compétition) ----------
@@ -82,6 +90,10 @@ CREATE TABLE IF NOT EXISTS confirmation (
     date_correction     TEXT,
     lien_envoye_le      TEXT,                       -- dernier envoi du lien depuis le tableau de bord
     lien_envoye_par     TEXT,
+    cree_le             TEXT,                       -- v12 : import qui a créé la ligne
+    mail_objet          TEXT,                       -- v12 : dernier mail tenté pour ce club
+    mail_le             TEXT,
+    mail_erreur         TEXT,                       -- NULL = parti
     UNIQUE(competition_id, club_id)
 );
 
@@ -106,6 +118,22 @@ CREATE TABLE IF NOT EXISTS arbitre (
     niveau          TEXT NOT NULL CHECK(niveau IN
                     ('regional_formation','regional',
                      'national_formation','national','international'))
+);
+
+-- Relances envoyées (v12) : une seule par palier et par date limite
+CREATE TABLE IF NOT EXISTS relance (
+    confirmation_id INTEGER NOT NULL REFERENCES confirmation(id) ON DELETE CASCADE,
+    palier          INTEGER NOT NULL,              -- 10, 7 ou 3 jours avant la date limite
+    date_limite     TEXT NOT NULL,                 -- ISO : une date reportée relance à nouveau
+    envoyee_le      TEXT NOT NULL,
+    PRIMARY KEY (confirmation_id, palier, date_limite)
+);
+
+-- Échecs de connexion récents (v12) : blocage temporaire
+CREATE TABLE IF NOT EXISTS echec_connexion (
+    email TEXT NOT NULL,
+    ip    TEXT NOT NULL,
+    quand REAL NOT NULL
 );
 
 -- Index ------------------------------------------------------------

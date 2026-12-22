@@ -27,10 +27,11 @@ Contrat d'entrée (1 compétition par appel, cas INDIVIDUEL) :
 Idempotent : un ré-envoi de la même palette met à jour, ne crée pas de doublon.
 Les confirmations déjà saisies par les clubs sont préservées (statut non réinitialisé).
 
-Limite connue (v1) : un tireur retiré d'un ré-import n'est PAS supprimé
-(évite d'orphaniner une participation déjà confirmée). Le nettoyage des
-qualifiés obsolètes est laissé à une étape ultérieure.
+Un tireur absent d'un ré-import n'est pas supprimé : il est marqué
+(`qualifie.absent_import`) et le secrétariat le retire ou le garde depuis le
+tableau de bord (reprise.py).
 """
+import datetime
 import os
 import secrets
 
@@ -151,6 +152,8 @@ def _club_id(conn, nom_club, cache, stats):
         from clubs import cle
         k = cle(nom)
         row = next((r for r in conn.execute("SELECT id, nom FROM club") if cle(r["nom"]) == k), None)
+        if row is None:  # club renommé sur la page Clubs : SelecGE garde l'ancien nom
+            row = conn.execute("SELECT club_id AS id FROM club_alias WHERE cle=?", (k,)).fetchone()
     if row:
         cache[nom] = row["id"]
         return row["id"]
@@ -164,6 +167,8 @@ def _club_id(conn, nom_club, cache, stats):
 
 
 def _upsert_qualifie(conn, comp_id, club_id, q, stats):
+    """Crée ou met à jour un tireur. Retourne son id."""
+    from clubs import cle
     nom = (q.get("nom") or "").strip()
     prenom = (q.get("prenom") or "").strip()
     rang = q.get("rang")
@@ -175,24 +180,51 @@ def _upsert_qualifie(conn, comp_id, club_id, q, stats):
     # Le genre fait partie de l'identité : un club peut avoir « STRASBOURG 1 »
     # en Hommes ET en Dames (noms d'équipes FFE). Sans lui, l'équipe Dames
     # écrasait l'équipe Hommes. Une ligne ancienne sans genre reste reprise.
-    row = conn.execute(
-        "SELECT id FROM qualifie WHERE competition_id=? AND club_id=? AND nom=? AND prenom=?"
-        " AND (? IS NULL OR genre IS ? OR genre IS NULL) ORDER BY genre IS NULL LIMIT 1",
-        (comp_id, club_id, nom, prenom, genre, genre),
-    ).fetchone()
+    # À défaut d'orthographe identique, accents, casse et tirets sont ignorés :
+    # « Leo » corrigé en « Léo » reste le même tireur et garde sa réponse.
+    memes = conn.execute(
+        "SELECT id, nom, prenom FROM qualifie WHERE competition_id=? AND club_id=?"
+        " AND (? IS NULL OR genre IS ? OR genre IS NULL) ORDER BY genre IS NULL, id",
+        (comp_id, club_id, genre, genre),
+    ).fetchall()
+    row = (next((r for r in memes if (r["nom"], r["prenom"]) == (nom, prenom)), None)
+           or next((r for r in memes
+                    if cle(nom) and (cle(r["nom"]), cle(r["prenom"])) == (cle(nom), cle(prenom))), None))
     if row:
         conn.execute(
-            "UPDATE qualifie SET section=?, equipe=?, rang=?, rang_label=?, genre=? WHERE id=?",
-            (section, equipe, rang, rang_label, genre, row["id"]),
+            "UPDATE qualifie SET nom=?, prenom=?, section=?, equipe=?, rang=?, rang_label=?,"
+            " genre=?, absent_import=NULL WHERE id=?",
+            (nom, prenom, section, equipe, rang, rang_label, genre, row["id"]),
         )
         stats["qualifies_maj"] += 1
+        return row["id"]
     else:
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO qualifie(competition_id,club_id,nom,prenom,section,equipe,rang,rang_label,genre)"
             " VALUES (?,?,?,?,?,?,?,?,?)",
             (comp_id, club_id, nom, prenom, section, equipe, rang, rang_label, genre),
         )
         stats["qualifies_crees"] += 1
+        return cur.lastrowid
+
+
+def marquer_absents(conn, comp_id, recus, genres):
+    """Marque les tireurs absents du dernier envoi. Retourne le nombre d'absents.
+
+    `genres` : genres couverts par l'envoi (None = tous). Un envoi « Dames » seul
+    ne dit rien des Hommes déjà en ligne.
+    """
+    if not recus:  # envoi vide : on ne conclut rien
+        return 0
+    n = 0
+    quand = datetime.datetime.now().isoformat(timespec="seconds")
+    for r in conn.execute("SELECT id, genre FROM qualifie WHERE competition_id=?",
+                          (comp_id,)).fetchall():
+        if r["id"] in recus or (genres and r["genre"] and r["genre"] not in genres):
+            continue
+        conn.execute("UPDATE qualifie SET absent_import=? WHERE id=?", (quand, r["id"]))
+        n += 1
+    return n
 
 
 def _ensure_confirmation(conn, comp_id, club_id, stats):
@@ -205,8 +237,8 @@ def _ensure_confirmation(conn, comp_id, club_id, stats):
         return
     token = secrets.token_urlsafe(24)
     conn.execute(
-        "INSERT INTO confirmation(competition_id, club_id, token) VALUES (?,?,?)",
-        (comp_id, club_id, token),
+        "INSERT INTO confirmation(competition_id, club_id, token, cree_le) VALUES (?,?,?,?)",
+        (comp_id, club_id, token, datetime.datetime.now().isoformat(timespec="seconds")),
     )
     stats["confirmations_creees"] += 1
 
@@ -225,11 +257,16 @@ def importer(conn, payload):
     comp_id, comp_cree = _upsert_competition(conn, comp)
 
     club_cache = {}
-    clubs_vus = set()
+    clubs_vus, recus = set(), set()
     for q in qualifies:
         club_id = _club_id(conn, q.get("club"), club_cache, stats)
-        _upsert_qualifie(conn, comp_id, club_id, q, stats)
+        recus.add(_upsert_qualifie(conn, comp_id, club_id, q, stats))
         clubs_vus.add(club_id)
+
+    genres = {q.get("genre") for q in qualifies}
+    if comp.get("genre") == "HD" or None in genres:
+        genres = None
+    stats["qualifies_absents"] = marquer_absents(conn, comp_id, recus, genres)
 
     for club_id in clubs_vus:
         _ensure_confirmation(conn, comp_id, club_id, stats)

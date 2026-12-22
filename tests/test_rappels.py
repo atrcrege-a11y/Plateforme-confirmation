@@ -36,8 +36,59 @@ def test_fenetre_j7(conn):
 
 
 def test_hors_fenetre_aucune(conn):
-    today = datetime.date(2026, 4, 18)  # J-6, pas dans (10,7,3)
-    assert rappels.clubs_a_relancer(conn, today) == []
+    for jour in (datetime.date(2026, 4, 13), datetime.date(2026, 4, 24)):  # J-11, jour J
+        assert not [c for c in rappels.clubs_a_relancer(conn, jour)
+                    if c["token"] in ("tok-chalons", "tok-romari")]
+
+
+def _faux_smtp(monkeypatch, erreur=None):
+    envois = []
+    monkeypatch.setattr(mailer, "_envoyer", lambda dest, sujet, corps, html=None: envois.append(
+        dest) or {"sent": not erreur, "dry_run": False, "recipients": dest,
+                  "subject": sujet, "error": erreur})
+    return envois
+
+
+def test_relance_une_seule_fois_et_rattrapee(conn, monkeypatch):
+    """Point 8 : deux appels le même jour = un envoi ; jour manqué ou échec = rattrapé."""
+    conn.execute("UPDATE competition SET archivee=1 WHERE id<>1")
+    J = lambda n: datetime.date(2026, 4, 24) - datetime.timedelta(days=n)
+    envois = _faux_smtp(monkeypatch, erreur="SMTP en panne")
+    assert len(rappels.envoyer_rappels(conn, today=J(10))) == 2
+    assert conn.execute("SELECT mail_erreur FROM confirmation WHERE id=1").fetchone()[0] \
+        == "club : SMTP en panne"
+    envois = _faux_smtp(monkeypatch)
+    assert len(rappels.envoyer_rappels(conn, today=J(9))) == 2   # échec d'hier rattrapé
+    assert conn.execute("SELECT mail_erreur FROM confirmation WHERE id=1").fetchone()[0] is None
+    assert rappels.envoyer_rappels(conn, today=J(9)) == []       # 2e appel : rien
+    assert rappels.envoyer_rappels(conn, today=J(8)) == []
+    assert len(rappels.envoyer_rappels(conn, today=J(5))) == 2   # J-7 manqué
+    assert len(rappels.envoyer_rappels(conn, today=J(3))) == 2
+    assert rappels.envoyer_rappels(conn, today=J(1)) == [] and len(envois) == 6
+    # date limite reportée : les relances repartent
+    conn.execute("UPDATE competition SET date_limite='2026-05-24' WHERE id=1")
+    assert len(rappels.clubs_a_relancer(conn, datetime.date(2026, 5, 14))) == 2
+
+
+def test_pas_de_rattrapage_si_club_vient_d_etre_prevenu(conn):
+    conn.execute("UPDATE competition SET archivee=1 WHERE id<>1")
+    conn.execute("UPDATE confirmation SET lien_envoye_le='2026-04-18T09:00:00' WHERE id=1")
+    conn.execute("UPDATE confirmation SET cree_le='2026-04-18T09:00:00' WHERE id=2")
+    assert rappels.clubs_a_relancer(conn, datetime.date(2026, 4, 19)) == []   # J-5
+    assert len(rappels.clubs_a_relancer(conn, datetime.date(2026, 4, 21))) == 2  # J-3
+
+
+def test_adresse_provisoire_jamais_relancee(conn, monkeypatch):
+    """Point 14 : l'adresse provisoire n'est pas celle du club, rien ne part."""
+    import clubs
+    envois = _faux_smtp(monkeypatch)
+    conn.execute("UPDATE club SET email=? WHERE id=1", (clubs.placeholder(),))
+    res = rappels.envoyer_rappels(conn, today=datetime.date(2026, 4, 17))
+    assert [r["sent"] for r in res if r["token"] == "tok-chalons"] == [False]
+    assert len(envois) == 1 and clubs.placeholder() not in envois[0]
+    conn.execute("UPDATE club SET email2='vrai@club.fr' WHERE id=1")
+    rappels.envoyer_rappels(conn, today=datetime.date(2026, 4, 17))
+    assert envois[1] == ["vrai@club.fr"]
 
 
 def _repondre(conn, token, sauf=0):

@@ -22,6 +22,9 @@ def agreger(conn, archivees=False, saison=None):
     """
     from archives import saison_de
     from champs import champs_tireur
+    from clubs import adresses_envoi
+    from reprise import changements_de_date
+    reports = {} if archivees else changements_de_date(conn)
     competitions = conn.execute(
         "SELECT id, nom, categorie, format, arme, genre, date, lieu, date_limite, "
         "       archivee, date_archivage, rappel "
@@ -37,6 +40,7 @@ def agreger(conn, archivees=False, saison=None):
             "SELECT cf.id, cf.club_id, cf.token, cf.statut, cf.date_confirmation, "
             "       cf.confirme_par_email, cf.corrige_par, cf.date_correction, "
             "       cf.lien_envoye_le, cf.lien_envoye_par, "
+            "       cf.mail_objet, cf.mail_le, cf.mail_erreur, "
             "       cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2 "
             "FROM confirmation cf JOIN club cl ON cl.id = cf.club_id "
             "WHERE cf.competition_id = ? ORDER BY cl.nom",
@@ -81,9 +85,10 @@ def agreger(conn, archivees=False, saison=None):
             attendus = [
                 {"qualifie_id": q["id"], "nom": q["nom"], "prenom": q["prenom"],
                  "section": q["section"], "equipe": q["equipe"], "rang": q["rang"],
-                 "genre": q["genre"], "rang_label": q["rang_label"]}
+                 "genre": q["genre"], "rang_label": q["rang_label"],
+                 "absent_import": q["absent_import"]}
                 for q in conn.execute(
-                    "SELECT id, nom, prenom, section, equipe, rang, genre, rang_label FROM qualifie "
+                    "SELECT id, nom, prenom, section, equipe, rang, genre, rang_label, absent_import FROM qualifie "
                     "WHERE competition_id = ? AND club_id = ? ORDER BY equipe, rang, nom",
                     (comp["id"], cf["club_id"]),
                 ).fetchall()
@@ -119,6 +124,9 @@ def agreger(conn, archivees=False, saison=None):
                 "email2": cf["club_email2"],
                 "lien_envoye_le": cf["lien_envoye_le"],
                 "lien_envoye_par": cf["lien_envoye_par"],
+                "a_renseigner": not adresses_envoi(cf["club_email"], cf["club_email2"]),
+                "mail_objet": cf["mail_objet"], "mail_le": cf["mail_le"],
+                "mail_erreur": cf["mail_erreur"],
             })
         total = len(confs)
         out.append({
@@ -128,6 +136,7 @@ def agreger(conn, archivees=False, saison=None):
             "date_limite": comp["date_limite"], "clubs_total": total,
             "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
             "rappel": comp["rappel"] or "",
+            "ancienne_date": reports.get(comp["id"]),
             "saison": saison_de(comp["date"], comp["date_limite"]),
             "champs": champs_tireur(comp["categorie"], comp["nom"]),
             "clubs_confirmes": n_confirmes, "clubs_en_attente": total - n_confirmes,
