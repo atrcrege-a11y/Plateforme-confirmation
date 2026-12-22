@@ -114,3 +114,24 @@ def test_relance_commune(env, monkeypatch):
     assert "[Rappel LREGE] Confirmation attendue — CDF M20 épée indiv + CDF M20 épée équipes" in envois
     assert sum("CDF M20 épée équipes" in s for s in envois) == 1
     assert len(res) == len(envois)
+
+
+def test_relance_commune_avec_une_selection_partielle(env, monkeypatch):
+    """Indiv répondu en partie + équipes en attente : un seul mail, manquants de l'indiv listés."""
+    _importer(env, _comp("CDF M20 épée indiv", "individuel", "2027-03-20"), ["Strasbourg"])
+    indiv = _conf(env, "CDF M20 épée indiv")
+    q0 = env.execute("SELECT q.id FROM qualifie q JOIN club c ON c.id = q.club_id "
+                     "JOIN competition co ON co.id = q.competition_id "
+                     "WHERE co.nom = 'CDF M20 épée indiv' AND c.nom = 'Strasbourg'").fetchone()["id"]
+    env.execute("INSERT INTO qualifie(competition_id, club_id, nom, prenom, genre) "
+                "SELECT competition_id, club_id, 'OUBLIE', 'Ana', 'H' FROM qualifie WHERE id = ?", (q0,))
+    env.execute("INSERT INTO participation_tireur(confirmation_id, qualifie_id, present) "
+                "VALUES (?,?,1)", (indiv["id"], q0))
+    env.execute("UPDATE confirmation SET statut = 'confirmee' WHERE id = ?", (indiv["id"],))
+    envois = []
+    monkeypatch.setattr(mailer, "_envoyer", lambda dest, sujet, corps, html=None: envois.append(
+        corps) or {"sent": True, "dry_run": False, "recipients": dest, "subject": sujet, "error": None})
+    rappels.envoyer_rappels(env, today=datetime.date(2027, 2, 26), url="http://x")
+    communs = [c for c in envois if "CDF M20 épée équipes" in c]
+    assert len(communs) == 1
+    assert "Tireurs sans réponse — CDF M20 épée indiv :\n- Ana OUBLIE" in communs[0]

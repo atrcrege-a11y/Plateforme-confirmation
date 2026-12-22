@@ -100,6 +100,8 @@ fictives) permet de tester l'interface.
 
 ## Maintenance
 - **Mettre à jour le code** : `git pull` (ou ré-upload) puis *Reload* la web app.
-- **Sauvegarde** : télécharger régulièrement `plateforme.db` (onglet *Files*).
+- **Sauvegarde** : télécharger régulièrement `plateforme.db` (onglet *Files*). Avant une
+  mise à jour, copier la base hors du dossier du code :
+  `mkdir -p ~/sauvegardes && cp plateforme.db ~/sauvegardes/plateforme.db.bak-AAAAMMJJ-motif`.
 - **Changer le token admin** : modifier `ADMIN_TOKEN` dans `prod_settings.py` puis *Reload*.
 - **Logs** : onglet *Web* → *Error log* (web) ; onglet *Tasks* (rappels).

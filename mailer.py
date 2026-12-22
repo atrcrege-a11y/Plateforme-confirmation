@@ -213,16 +213,34 @@ def construire_message_html(competition_nom, club_nom, tireurs, arbitres,
         f'</div></div>')
 
 
+def _phrase_rappel(competition_nom, manquants):
+    if manquants:  # réponse partielle
+        return (f"Votre réponse pour « {competition_nom} » est bien enregistrée, mais "
+                "certains tireurs sont encore sans réponse.")
+    return (f"La participation de votre club à « {competition_nom} » n'est pas encore "
+            "confirmée.")
+
+
+def _listes_manquants(competition_nom, manquants, autres):
+    """[(titre, noms)] : tireurs sans réponse des sélections répondues en partie."""
+    items = [(competition_nom, manquants)] + [(a["competition_nom"], a.get("manquants"))
+                                              for a in autres or []]
+    return [("Tireurs sans réponse" + (f" — {nom}" if autres else ""), noms)
+            for nom, noms in items if noms]
+
+
 def construire_rappel(club_nom, competition_nom, date_limite, jours_restants, lien,
-                      rappel=None, autres=None):
+                      rappel=None, autres=None, manquants=None):
     sujet = f"[Rappel LREGE] Confirmation attendue — {_titre(competition_nom, autres)}"
+    listes = []
+    for titre, noms in _listes_manquants(competition_nom, manquants, autres):
+        listes += ["", f"{titre} :"] + [f"- {n}" for n in noms]
     corps = (
         f"Bonjour {club_nom},\n\n"
-        f"La participation de votre club à « {competition_nom} » n'est pas encore "
-        f"confirmée.\n\n"
+        f"{_phrase_rappel(competition_nom, manquants)}\n\n"
         f"Date limite : {_date_fr(date_limite)} (J-{jours_restants}).\n"
         f"Confirmez via votre lien : {lien}\n{NOTE_REDIRECTION}\n"
-        + "\n".join(_autres_texte(competition_nom, date_limite, autres)
+        + "\n".join(listes + _autres_texte(competition_nom, date_limite, autres)
                      + _rappels_texte(rappel, autres)) +
         f"\n\n— Plateforme de confirmation LREGE"
     )
@@ -230,13 +248,17 @@ def construire_rappel(club_nom, competition_nom, date_limite, jours_restants, li
 
 
 def construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien,
-                           rappel=None, autres=None):
+                           rappel=None, autres=None, manquants=None):
+    listes = "".join(
+        f'<p style="margin:12px 0 4px"><b>{_esc(titre)}</b></p>'
+        f'<ul style="margin:0;padding-left:20px">{"".join(f"<li>{_esc(n)}</li>" for n in noms)}</ul>'
+        for titre, noms in _listes_manquants(competition_nom, manquants, autres))
     return (
         '<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2328">'
         f'<p>Bonjour {_esc(club_nom)},</p>'
-        f'<p>La participation de votre club à « {_esc(competition_nom)} » n\'est pas encore confirmée.</p>'
+        f'<p>{_esc(_phrase_rappel(competition_nom, manquants))}</p>'
         f'<p>Date limite : {_esc(_date_fr(date_limite))} (J-{jours_restants}).</p>'
-        f'{_autres_html(competition_nom, date_limite, autres)}'
+        f'{listes}{_autres_html(competition_nom, date_limite, autres)}'
         f'{_bouton(lien, "Je valide mes tireurs ici")}{_rappels_html(rappel, autres)}'
         '<p style="color:#5f6b76;font-size:12px">— Plateforme de confirmation LREGE</p></div>')
 
@@ -489,12 +511,13 @@ def notifier_creation_selection(comp, resume):
 
 
 def notifier_rappel_club(club_email, club_nom, competition_nom,
-                         date_limite, jours_restants, lien, rappel=None, autres=None):
+                         date_limite, jours_restants, lien, rappel=None, autres=None,
+                         manquants=None):
     sujet, corps = construire_rappel(club_nom, competition_nom,
                                      date_limite, jours_restants, lien, rappel=rappel,
-                                     autres=autres)
+                                     autres=autres, manquants=manquants)
     html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien,
-                                  rappel=rappel, autres=autres)
+                                  rappel=rappel, autres=autres, manquants=manquants)
     return _envoyer(_adresses(club_email), sujet, corps, html)
 
 

@@ -1,8 +1,8 @@
 """
 rappels.py — Relances automatiques des clubs non confirmés (3.2).
 
-Pour chaque confirmation restée `en_attente`, on relance le club quand la
-date_limite tombe exactement à J-10, J-7 ou J-3. À lancer une fois par jour
+Pour chaque confirmation restée `en_attente`, ou validée avec des tireurs encore
+« Sans réponse » (Clément, 2026-12-22), on relance le club quand la date_limite tombe exactement à J-10, J-7 ou J-3. À lancer une fois par jour
 (cron) :
 
     python rappels.py                 # envoie selon la date du jour
@@ -31,19 +31,37 @@ def _parse_date(s):
     return parse_date(s)
 
 
+def tireurs_sans_reponse(conn, confirmation_id):
+    """Noms des qualifiés du club sans réponse (ni confirmés, ni désistés)."""
+    return [f"{r['prenom']} {r['nom']}".strip() for r in conn.execute(
+        "SELECT q.nom, q.prenom FROM confirmation cf "
+        "JOIN qualifie q ON q.competition_id = cf.competition_id AND q.club_id = cf.club_id "
+        "WHERE cf.id = ? AND NOT EXISTS (SELECT 1 FROM participation_tireur pt "
+        "  WHERE pt.confirmation_id = cf.id AND pt.qualifie_id = q.id) "
+        "ORDER BY q.equipe, q.rang, q.nom", (confirmation_id,)).fetchall()]
+
+
+def _manquants(conn, conf):
+    """None si la confirmation n'attend plus rien ; [] si le club n'a pas du tout
+    répondu ; sinon les tireurs restés « Sans réponse » d'une réponse partielle."""
+    if conf["statut"] == "en_attente":
+        return []
+    return tireurs_sans_reponse(conn, conf["id"]) or None
+
+
 def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
-    """Confirmations en attente dont date_limite tombe à J-{jours}.
+    """Confirmations en attente ou partielles dont date_limite tombe à J-{jours}.
 
     Retourne une liste de dicts : token, club_nom, club_email, competition_nom,
-    date_limite, jours_restants.
+    date_limite, jours_restants, manquants (tireurs sans réponse si partiel).
     """
     rows = conn.execute(
-        "SELECT cf.id, cf.token, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
+        "SELECT cf.id, cf.token, cf.statut, cl.nom AS club_nom, cl.email AS club_email, cl.email2 AS club_email2, "
         "       co.nom AS competition_nom, co.date_limite, co.rappel "
         "FROM confirmation cf "
         "JOIN club cl ON cl.id = cf.club_id "
         "JOIN competition co ON co.id = cf.competition_id "
-        "WHERE cf.statut = 'en_attente' AND co.archivee = 0"
+        "WHERE co.archivee = 0"
     ).fetchall()
 
     from clubs import destinataires
@@ -53,7 +71,10 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
         if limite is None:
             continue
         restants = (limite - today).days
-        if restants in jours:
+        if restants not in jours:
+            continue
+        manquants = _manquants(conn, r)
+        if manquants is not None:
             cibles.append({
                 "id": r["id"],
                 "token": r["token"],
@@ -63,6 +84,7 @@ def clubs_a_relancer(conn, today, jours=JOURS_RAPPEL):
                 "date_limite": r["date_limite"],
                 "jours_restants": restants,
                 "rappel": r["rappel"],
+                "manquants": manquants,
             })
     return cibles
 
@@ -77,15 +99,19 @@ def envoyer_rappels(conn, today=None, url=None):
     for c in clubs_a_relancer(conn, today):
         if c["id"] in deja:
             continue
-        # Indiv + équipes du même événement encore en attente : un seul mail,
+        # Indiv + équipes du même événement encore incomplètes : un seul mail,
         # un seul lien (la page regroupe les deux).
-        autres = confirmations_liees(conn, c["id"], statut="en_attente")
+        autres = []
+        for a in confirmations_liees(conn, c["id"]):
+            manquants = _manquants(conn, a)
+            if manquants is not None:
+                autres.append({**a, "manquants": manquants})
         deja.update(a["id"] for a in autres)
         lien = f"{url}/c/{c['token']}"
         notif = notifier_rappel_club(
             c["club_email"], c["club_nom"], c["competition_nom"],
             c["date_limite"], c["jours_restants"], lien, rappel=c["rappel"],
-            autres=autres)
+            autres=autres, manquants=c["manquants"])
         resultats.append({**c, "lien": lien,
                           "sent": notif["sent"], "dry_run": notif["dry_run"],
                           "error": notif["error"]})

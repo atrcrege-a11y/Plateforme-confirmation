@@ -1,7 +1,14 @@
 plateforme.db
 *.db
+# Copies de la base et des réglages (noms, mails, jetons, mots de passe)
+*.db.*
+*.db-*
+*.bak
+*.bak-*
+*.bak.*
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
 prod_settings.py
+prod_settings.py.*

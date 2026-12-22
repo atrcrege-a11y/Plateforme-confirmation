@@ -81,7 +81,7 @@ def _upsert_competition(conn, c):
     date = c.get("date")
     champs = dict(
         nom=nom, categorie=categorie, format=fmt,
-        arme=_canon_arme(c.get("arme")), genre=c.get("genre"), date=date,
+        arme=_canon_arme(c.get("arme")) or None, genre=c.get("genre"), date=date,
         lieu=c.get("lieu"), date_limite=c.get("date_limite"),
         arbitres_requis=1 if c.get("arbitres_requis") else 0,
         type_arbitrage=type_arb,
@@ -93,12 +93,26 @@ def _upsert_competition(conn, c):
     # Absent ou vide : on garde le texte déjà en base (saisi au tableau de bord).
     rappel = str(_val(c, "rappel", "rappel_quotas", default="") or "").strip()[:4000] or None
 
-    # Clé naturelle : (nom, categorie, format, date)
-    row = conn.execute(
-        "SELECT id FROM competition WHERE nom=? AND categorie=? AND format=? "
-        "AND IFNULL(date,'')=IFNULL(?,'')",
+    # Clé naturelle : (nom, categorie, format, date, arme). L'arme en fait partie :
+    # « 1/4 Finale » M15 sabre et épée le même jour sont deux compétitions
+    # (Clément, 2026-12-22). Une ancienne ligne sans arme est reprise par le 1er
+    # envoi qui en porte une ; un envoi sans arme n'est rattaché que s'il n'y a
+    # qu'une compétition possible.
+    memes = conn.execute(
+        "SELECT id, arme FROM competition WHERE nom=? AND categorie=? AND format=? "
+        "AND IFNULL(date,'')=IFNULL(?,'') ORDER BY id",
         (nom, categorie, fmt, date),
-    ).fetchone()
+    ).fetchall()
+    arme = champs["arme"]
+    row = next((r for r in memes if (_canon_arme(r["arme"]) or None) == arme), None)
+    if row is None and arme:
+        row = next((r for r in memes if not r["arme"]), None)
+    elif row is None and len(memes) == 1:
+        row = memes[0]
+        champs["arme"] = row["arme"]  # on garde l'arme déjà connue
+    elif row is None and memes:
+        raise ValueError("competition.arme manquante : plusieurs armes existent "
+                         f"déjà pour « {nom} » à cette date")
     if row:
         comp_id = row["id"]
         if rappel:  # rappel envoyé par SelecGE : remplace le texte en place
