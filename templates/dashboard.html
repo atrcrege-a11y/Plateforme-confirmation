@@ -36,7 +36,7 @@
   // Date ISO -> français JJ/MM/AAAA (+ HH:MM si présent) ; inchangé sinon
   function dateFR(s){ const m=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(s||""); return m ? `${m[3]}/${m[2]}/${m[1]}${m[4]?" "+m[4]:""}` : (s||""); }
 
-  const ROSTERS = {}, CATS = {};
+  const ROSTERS = {}, CATS = {}, VERSIONS = {};
   const IS_ADMIN = {{ 'true' if user.role == 'admin' else 'false' }};
   let VUE_ARCHIVES = false;
   let SAISON = null;  // null = saison en cours (au 1er chargement) ; '' = toutes
@@ -131,7 +131,7 @@
     });
     const msg = document.getElementById('corrmsg-'+confId);
     msg.textContent = 'Enregistrement…';
-    const r = await fetch('/api/dashboard/corriger/'+confId, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({participations})});
+    const r = await fetch('/api/dashboard/corriger/'+confId, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({participations, version: VERSIONS[confId]})});
     if(r.ok){ charger(); }
     else { const e = await r.json().catch(()=>({})); msg.textContent = 'Erreur : ' + (e.error || r.status); }
   }
@@ -218,7 +218,7 @@
       const num = (n, cls) => n ? `<b style="color:${COUL[cls]}">${n}</b>` : '<span class="mut">0</span>';
       CLUBS[k.confirmation_id] = {club: k.club, comp: c.nom, adresses: k.a_renseigner ? [] : [k.email, k.email2].filter(Boolean)};
       const roster = k.attendus || [], champ = champFor(c.champs);
-      ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
+      VERSIONS[k.confirmation_id] = k.version; ROSTERS[k.confirmation_id] = roster; CATS[k.confirmation_id] = c.champs;
       const sub = roster.length
         ? `<table class="sub">
              <thead><tr><th>Tireur</th><th>Équipe / section</th><th>Participation</th>${champ ? `<th>${esc(champ.label)}</th>` : ''}</tr></thead>
@@ -252,7 +252,7 @@
         <td style="text-align:center">${num(nSans, 'warn')}</td>
         <td style="text-align:center"${arbs.length ? ` title="${esc(arbs.map(a => `${a.nom} ${a.prenom} (${a.niveau_label})`).join('\n')).replace(/"/g, '&quot;')}"` : ''}>${k.arbitres}</td>
         <td>${k.date_confirmation ? esc(dateFR(k.date_confirmation)) : '—'}</td>
-        <td onclick="event.stopPropagation()">${c.archivee ? '' : k.a_renseigner ? '<a class="badge warn" href="/clubs" title="Aucun mail ne peut arriver au club">Adresse à renseigner</a>' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
+        <td onclick="event.stopPropagation()">${c.archivee ? '' : c.close ? '' : k.a_renseigner ? '<a class="badge warn" href="/clubs" title="Aucun mail ne peut arriver au club">Adresse à renseigner</a>' : `<button onclick="envoyerLien(${k.confirmation_id})" style="${BTN};white-space:nowrap">✉ ${k.lien_envoye_le ? 'Renvoyer' : 'Envoyer'} le lien</button>`}
           <div class="mut" id="lien-${k.confirmation_id}" style="font-size:12px;margin-top:3px">${k.lien_envoye_le ? 'Envoyé le '+esc(dateFR(k.lien_envoye_le)) : ''}</div>
           ${k.mail_erreur && !c.archivee && !k.a_renseigner ? `<div style="font-size:12px;margin-top:3px;color:var(--err)" title="${esc(k.mail_erreur).replace(/"/g, '&quot;')}">⚠ ${esc(k.mail_objet)} : mail en échec le ${esc(dateFR(k.mail_le))}</div>` : ''}</td>
       </tr>
@@ -262,7 +262,7 @@
       <div class="head">
         <div>
           <h2>${esc(c.nom)}</h2>
-          <p class="mut">${c.archivee ? `<span class="badge">Archivée · saison ${esc(c.saison)}</span> ` : ''}genre ${esc(c.genre||'—')} · ${esc(dateFR(c.date))} ${c.lieu?'· '+esc(c.lieu):''}${c.date_limite?' — limite '+esc(dateFR(c.date_limite)):''}</p>
+          <p class="mut">${c.archivee ? `<span class="badge">Archivée · saison ${esc(c.saison)}</span> ` : ''}genre ${esc(c.genre||'—')} · ${esc(dateFR(c.date))} ${c.lieu?'· '+esc(c.lieu):''}${c.date_limite?' — limite '+esc(dateFR(c.date_limite)):''}${c.close && !c.archivee ? ' <span class="badge ko">Réponses closes</span>' : ''}</p>
         </div>
         <span class="badge ${complet?'ok':'warn'}">${c.clubs_confirmes}/${c.clubs_total} clubs</span>
       </div>
@@ -300,6 +300,9 @@
   function ecarts(c){
     if(c.archivee) return '';
     let h = '';
+    if(c.date_limite_illisible) h += `<div style="${ENCART}">
+      <b>Date limite ${c.date_limite ? 'non reconnue' : 'absente'}.</b> Aucune relance ne partira et la page des clubs ne se fermera pas.
+      Corrigez-la dans SelecGE (par exemple 15/01/2027) puis renvoyez la sélection.</div>`;
     if(c.ancienne_date) h += `<div style="${ENCART}">
       <b>La date a-t-elle changé ?</b> La même compétition existe déjà au ${esc(dateFR(c.ancienne_date.date) || 'sans date')}.
       Si c'est un report, ses liens et ses réponses sont conservés avec la nouvelle date.

@@ -1,10 +1,10 @@
 """mailer.py — Notifications email (secrétariat + clubs). Best-effort."""
-import datetime
 import os
 import re
 import smtplib
 import ssl
 from email.message import EmailMessage
+from horloge import horodatage
 
 ADRESSE_MANQUANTE = "adresse du club à renseigner (page Clubs)"
 RECIPIENTS_DEFAUT = "atrcrege@gmail.com,thomas.ducourant@gmail.com"
@@ -468,7 +468,7 @@ def noter_envoi(conn, confirmation_ids, objet, *resultats):
     if all(r["dry_run"] for _, r in resultats):
         return
     erreurs = [f"{qui} : {r['error']}" for qui, r in resultats if r["error"]]
-    quand = datetime.datetime.now().isoformat(timespec="seconds")
+    quand = horodatage()
     conn.executemany(
         "UPDATE confirmation SET mail_objet=?, mail_le=?, mail_erreur=? WHERE id=?",
         [(objet, quand, " ; ".join(erreurs)[:500] or None, i) for i in confirmation_ids])

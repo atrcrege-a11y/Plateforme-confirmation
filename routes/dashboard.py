@@ -4,17 +4,18 @@ Accès humain : connexion (auth.login_requis / api_auth). Rôles admin et
 secrétariat voient le dashboard et l'export. Le déclencheur cron garde son
 token (appel machine, pas d'humain).
 """
-import datetime
 
 from flask import Blueprint, jsonify, abort, render_template, Response, request
 
 from db import get_connection
 from champs import champs_tireur
-from arbitrage import NIVEAUX_ARBITRE
 import dashboard as dash
 import archives
 import auth
 import reprise
+from saisie import SaisieInvalide, limite_depassee, valider, version
+
+from horloge import horodatage
 
 bp = Blueprint("dashboard", __name__)
 
@@ -94,6 +95,14 @@ def corriger_confirmation(confirmation_id):
         if comp["archivee"]:
             return jsonify({"error": "Compétition archivée : restaurez-la pour la corriger"}), 409
 
+        if "version" in data and data["version"] != version(conf):
+            return jsonify({"error": "Le club a répondu depuis l'affichage de cette page : "
+                                     "actualisez avant de corriger"}), 409
+        try:
+            participations, arbitres = valider(participations, arbitres)
+        except SaisieInvalide as e:
+            abort(400, description=str(e))
+
         ids = [p.get("qualifie_id") for p in participations]
         if ids:
             placeholders = ",".join("?" * len(ids))
@@ -108,9 +117,6 @@ def corriger_confirmation(confirmation_id):
             if hors:
                 abort(403, description=f"Tireur(s) hors de ce club : {hors}")
 
-        for a in arbitres:
-            if a.get("niveau") not in NIVEAUX_ARBITRE:
-                abort(400, description=f"Niveau d'arbitre invalide : {a.get('niveau')!r}")
         requis = [c["key"] for c in champs_tireur(comp["categorie"], comp["nom"]) if c.get("required")]
         for p in participations:
             if p.get("present"):
@@ -142,7 +148,7 @@ def corriger_confirmation(confirmation_id):
         conn.execute(
             "UPDATE confirmation SET statut=?, corrige_par=?, date_correction=?"
             " WHERE id=?",
-            (statut, user["email"], datetime.datetime.now().isoformat(timespec="seconds"),
+            (statut, user["email"], horodatage(),
              confirmation_id),
         )
         conn.commit()
@@ -193,6 +199,8 @@ def envoyer_lien(confirmation_id):
                "format": r["format"], "date_limite": r["date_limite"], "rappel": r["rappel"]}
         groupe = sorted([moi] + confirmations_liees(conn, confirmation_id),
                         key=lambda x: x["format"] != "individuel")
+        if all(limite_depassee(g["date_limite"]) for g in groupe):
+            return jsonify({"error": "Date limite dépassée : le club ne peut plus répondre"}), 409
         tete, autres = groupe[0], groupe[1:]
         lien = f"{base_url()}/c/{tete['token']}"
         res = notifier_invitation_club(adresses, r["club_nom"], tete["competition_nom"],
@@ -204,7 +212,7 @@ def envoyer_lien(confirmation_id):
                             "destinataires": adresses}), 502
         if res["dry_run"]:  # SMTP non configuré (local/tests) : rien n'est parti
             return jsonify({"sent": False, "dry_run": True, "destinataires": adresses})
-        quand = datetime.datetime.now().isoformat(timespec="seconds")
+        quand = horodatage()
         par = auth.utilisateur_courant()["email"]
         ids = [g["id"] for g in groupe]
         conn.executemany("UPDATE confirmation SET lien_envoye_le=?, lien_envoye_par=? WHERE id=?",

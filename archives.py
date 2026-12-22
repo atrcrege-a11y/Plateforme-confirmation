@@ -9,11 +9,13 @@ import io
 import re
 import unicodedata
 
+from horloge import aujourdhui, horodatage
+
 SANS_DATE = "sans date"
 
 
 def _now():
-    return datetime.datetime.now().isoformat(timespec="seconds")
+    return horodatage()
 
 
 _MOIS = {
@@ -33,11 +35,20 @@ def parse_date(s):
 
     Formats acceptés : 2026-06-14, 14/06/2026, 14-06-2026, 14.06.26,
     « samedi 14 juin 2026 », « 1er mars 2027 ». Pour une plage
-    (« 13 et 14 juin 2026 », « 13-14/06/2026 »), on garde le premier jour.
+    (« 13 et 14 juin 2026 », « 13-14/06/2026 », « 30 janvier au 1er février
+    2027 »), on garde le premier jour.
     """
     s = (s or "").strip()
     if not s:
         return None
+    # Plage à cheval sur deux mois : l'année n'est écrite qu'à la fin.
+    m = re.match(r"^(.*?\d.*?\S)\s+(?:au|et|&|-)\s+(.*\d{4})$", s, re.IGNORECASE)
+    if m and not re.search(r"\d{4}", m.group(1)):
+        fin = parse_date(m.group(2))
+        for sep in (" ", "/"):
+            debut = fin and parse_date(f"{m.group(1)}{sep}{fin.year}")
+            if debut:
+                return debut if debut <= fin else debut.replace(year=fin.year - 1)
     m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
     if m:
         y, mo, d = map(int, m.groups())
@@ -82,7 +93,7 @@ def saison_de(date, date_limite=None):
 
 
 def saison_courante(today=None):
-    today = today or datetime.date.today()
+    today = today or aujourdhui()
     return saison_de(today.isoformat())
 
 
@@ -127,7 +138,7 @@ def restaurer(conn, comp_id):
 
 def archiver_terminees(conn, today=None):
     """Archive les compétitions actives dont la date (ou date limite) est passée."""
-    today = today or datetime.date.today()
+    today = today or aujourdhui()
     ids = [r["id"] for r in conn.execute(
         "SELECT id, date, date_limite FROM competition WHERE archivee=0").fetchall()
         if (d := date_reference(r["date"], r["date_limite"])) is not None and d < today]
@@ -180,6 +191,7 @@ def export_saison(conn, saison, par):
     """
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    from classeur import ajouter_ligne
     comps = _archivees(conn, saison)
     if not comps:
         return None
@@ -197,7 +209,7 @@ def export_saison(conn, saison, par):
         wa: ["Compétition", "Club confirmant", "Nom", "Prénom", "Club arbitre", "Niveau"],
     }
     for ws, cols in entetes.items():
-        ws.append(cols)
+        ajouter_ligne(ws, cols)
         for c in ws[1]:
             c.font = gras
         for i in range(1, len(cols) + 1):
@@ -206,7 +218,7 @@ def export_saison(conn, saison, par):
         n = conn.execute(
             "SELECT COUNT(*) AS t, SUM(statut='confirmee') AS c FROM confirmation "
             "WHERE competition_id=?", (comp["id"],)).fetchone()
-        wc.append([comp["nom"], comp["categorie"], comp["format"], comp["arme"],
+        ajouter_ligne(wc, [comp["nom"], comp["categorie"], comp["format"], comp["arme"],
                    comp["genre"], comp["date"], comp["lieu"], comp["date_limite"],
                    n["t"], n["c"] or 0])
         for t in conn.execute(
@@ -221,7 +233,7 @@ def export_saison(conn, saison, par):
                 (comp["id"],)).fetchall():
             present = ("Sans réponse" if t["present"] is None
                        else ("Confirmé" if t["present"] else "Désisté"))
-            wt.append([comp["nom"], t["club"],
+            ajouter_ligne(wt, [comp["nom"], t["club"],
                        "Confirmé" if t["statut"] == "confirmee" else "En attente",
                        t["equipe"], t["section"], t["nom"], t["prenom"], present,
                        t["taille_veste"] or "", t["categorie_age"] or ""])
@@ -230,7 +242,7 @@ def export_saison(conn, saison, par):
                 "FROM arbitre a JOIN confirmation cf ON cf.id = a.confirmation_id "
                 "JOIN club cl ON cl.id = cf.club_id "
                 "WHERE cf.competition_id=? ORDER BY cl.nom, a.nom", (comp["id"],)).fetchall():
-            wa.append([comp["nom"], a["club_confirmant"], a["nom"], a["prenom"],
+            ajouter_ligne(wa, [comp["nom"], a["club_confirmant"], a["nom"], a["prenom"],
                        a["club"], a["niveau"]])
     buf = io.BytesIO()
     wb.save(buf)

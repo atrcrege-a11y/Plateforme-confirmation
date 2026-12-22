@@ -1,10 +1,13 @@
 """dashboard.py — Agrégat secrétariat + export Excel (logique pure, testable)."""
+import hmac
 import io
 import os
 
+from flask import request
+
 from arbitrage import NIVEAUX_LIBELLES
 
-DEFAULT_ADMIN_TOKEN = "admin-local"
+DEFAULT_ADMIN_TOKEN = "admin-local"  # accepté seulement sur le poste local
 
 
 def admin_token():
@@ -12,7 +15,14 @@ def admin_token():
 
 
 def is_admin(token):
-    return token == admin_token()
+    """Jeton des appels machine. Un jeton par défaut ou d'exemple, lisible sur GitHub,
+    n'est jamais accepté sur le site en ligne."""
+    attendu = admin_token()
+    if attendu.startswith("CHANGEME"):
+        return False
+    if attendu == DEFAULT_ADMIN_TOKEN and request.host.split(":")[0] not in ("localhost", "127.0.0.1"):
+        return False
+    return hmac.compare_digest((token or "").encode(), attendu.encode())
 
 
 def agreger(conn, archivees=False, saison=None):
@@ -21,7 +31,9 @@ def agreger(conn, archivees=False, saison=None):
     saison='2026-2027' filtre sur une saison ; None = toutes.
     """
     from archives import saison_de
+    from archives import parse_date
     from champs import champs_tireur
+    from saisie import limite_depassee, version
     from clubs import adresses_envoi
     from reprise import changements_de_date
     reports = {} if archivees else changements_de_date(conn)
@@ -120,7 +132,7 @@ def agreger(conn, archivees=False, saison=None):
                 "liste_arbitres": liste_arbitres,
                 "tireurs": tireurs, "attendus": roster,
                 "attendus_total": len(attendus), "token": cf["token"],
-                "confirmation_id": cf["id"],
+                "confirmation_id": cf["id"], "version": version(cf),
                 "email2": cf["club_email2"],
                 "lien_envoye_le": cf["lien_envoye_le"],
                 "lien_envoye_par": cf["lien_envoye_par"],
@@ -136,6 +148,8 @@ def agreger(conn, archivees=False, saison=None):
             "date_limite": comp["date_limite"], "clubs_total": total,
             "archivee": bool(comp["archivee"]), "date_archivage": comp["date_archivage"],
             "rappel": comp["rappel"] or "",
+            "date_limite_illisible": parse_date(comp["date_limite"]) is None,
+            "close": limite_depassee(comp["date_limite"]),
             "ancienne_date": reports.get(comp["id"]),
             "saison": saison_de(comp["date"], comp["date_limite"]),
             "champs": champs_tireur(comp["categorie"], comp["nom"]),
@@ -173,28 +187,29 @@ def participations_export(conn, competition_id):
 def construire_xlsx(comp_nom, tireurs, arbitres):
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    from classeur import ajouter_ligne
     wb = Workbook()
     gras = Font(bold=True)
     ws = wb.active
     ws.title = "Tireurs"
     entetes_t = ["Club", "Équipe", "Section", "Nom", "Prénom",
                  "Participation", "Veste", "Catégorie d'âge"]
-    ws.append(entetes_t)
+    ajouter_ligne(ws, entetes_t)
     for c in ws[1]:
         c.font = gras
     for t in tireurs:
-        ws.append([
+        ajouter_ligne(ws, [
             t["club"], t["equipe"], t["section"], t["nom"], t["prenom"],
             "Sans réponse" if t["present"] is None else ("Confirmé" if t["present"] else "Désisté"),
             t["taille_veste"] or "", t["categorie_age"] or "",
         ])
     wa = wb.create_sheet("Arbitres")
     entetes_a = ["Club confirmant", "Nom", "Prénom", "Club arbitre", "Niveau"]
-    wa.append(entetes_a)
+    ajouter_ligne(wa, entetes_a)
     for c in wa[1]:
         c.font = gras
     for a in arbitres:
-        wa.append([a["club_confirmant"], a["nom"], a["prenom"], a["club"], a["niveau"]])
+        ajouter_ligne(wa, [a["club_confirmant"], a["nom"], a["prenom"], a["club"], a["niveau"]])
     for sheet, entetes in ((ws, entetes_t), (wa, entetes_a)):
         for i, _ in enumerate(entetes, start=1):
             sheet.column_dimensions[chr(64 + i)].width = 20

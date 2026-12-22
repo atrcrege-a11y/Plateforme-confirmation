@@ -18,6 +18,7 @@ import os
 
 from db import get_connection
 from mailer import noter_envoi, notifier_rappel_club
+from horloge import aujourdhui
 
 # Jours avant date_limite déclenchant une relance.
 JOURS_RAPPEL = (10, 7, 3)
@@ -121,7 +122,7 @@ def envoyer_rappels(conn, today=None, url=None):
     Une relance partie est enregistrée : un second appel ne la renvoie pas. Une
     relance en échec ne l'est pas : elle est retentée au prochain appel.
     """
-    today = today or datetime.date.today()
+    today = today or aujourdhui()
     url = (url or base_url()).rstrip("/")
     resultats = []
     from evenement import confirmations_liees
@@ -166,7 +167,7 @@ def run():
         res = envoyer_rappels(conn)
     finally:
         conn.close()
-    stamp = datetime.date.today().isoformat()
+    stamp = aujourdhui().isoformat()
     if not res:
         print(f"[{stamp}] Aucune relance à envoyer aujourd'hui.")
     for r in res:

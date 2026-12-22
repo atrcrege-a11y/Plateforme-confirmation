@@ -3,6 +3,7 @@
 Auth par session (cookie). SECRET_KEY via env (obligatoire en prod).
 """
 import os
+import secrets
 
 from flask import Flask, jsonify, redirect, request, url_for
 from werkzeug.exceptions import HTTPException
@@ -17,7 +18,10 @@ from routes.sauvegarde import bp as bp_sauvegarde
 
 def create_app():
     app = Flask(__name__)
-    app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-me")
+    # Sans clé réelle, une clé au hasard : les sessions sautent au redémarrage, mais
+    # personne ne peut en fabriquer une avec une valeur lue sur GitHub.
+    cle = os.environ.get("SECRET_KEY", "")
+    app.secret_key = cle if cle and not cle.startswith("CHANGEME") else secrets.token_hex(32)
     app.config.update(
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
