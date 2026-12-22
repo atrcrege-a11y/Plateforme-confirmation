@@ -84,7 +84,8 @@
     function majArbitres(){
       const conf = nbConfirmes(), n = arbitresRequis(conf);
       const card = $(".arbitrageCard"), box = $(".arbitres");
-      if(!arbitrageActif() || conf === 0){ card.style.display = "none"; box.innerHTML = ""; return n; }
+      // Aucun arbitre demandé : ceux ajoutés par le secrétariat restent affichés et conservés
+      if((!arbitrageActif() && !(DATA.arbitres || []).length) || conf === 0){ card.style.display = "none"; box.innerHTML = ""; return n; }
       if(EXTRA === null) EXTRA = Math.max(0, (DATA.arbitres || []).length - n);
       const total = n + EXTRA;
       const deja = box.querySelector("fieldset") ? Arbitres.collect(box) : (DATA.arbitres || []);
@@ -92,7 +93,7 @@
       const seuil = DATA.arbitrage.seuil1 ?? 4;
       $(".arbReq").textContent = n > 0
         ? `(${n} obligatoire${n > 1 ? "s" : ""}, selon vos tireurs confirmés)`
-        : (DATA.arbitrage.type_arbitrage === "standard"
+        : (arbitrageActif() && DATA.arbitrage.type_arbitrage === "standard"
             ? `(facultatif : obligatoire à partir de ${seuil} tireurs confirmés)` : "(facultatif)");
       if(box.querySelectorAll("fieldset.arbitre-box").length !== total || box.dataset.n !== String(n)){
         if(total > 0) Arbitres.render(box, total, deja); else box.innerHTML = "";
@@ -266,7 +267,7 @@
         return { erreur: pref + "complète les champs requis (" + CHAMPS.map(c=>c.label).join(", ") + ") pour chaque tireur confirmé." };
       let arbitres = [];
       const nArb = majArbitres();
-      if(arbitrageActif() && nbConfirmes() > 0){
+      if($(".arbitrageCard").style.display !== "none"){
         arbitres = arbitresSaisis(nArb);
         const v = Arbitres.valider(arbitres, nArb);
         if(!v.ok) return { erreur: pref + v.errors.join("  ") };
