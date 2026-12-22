@@ -73,7 +73,9 @@ CREATE TABLE IF NOT EXISTS qualifie (
     rang            INTEGER,
     rang_label      TEXT,                          -- 'CL NAT 24' / 'CL GE 3' : rang affiché tel quel (préfixe conservé)
     genre           TEXT,                          -- 'H' | 'D' (onglets H/D page confirmation) ; NULL si non fourni
-    absent_import   TEXT                           -- v12 : date de l'envoi SelecGE où le tireur ne figurait plus
+    absent_import   TEXT,                          -- v12 : date de l'envoi SelecGE où le tireur ne figurait plus
+    ajoute_par      TEXT,                          -- v13 : ajouté à la main par le secrétariat (ajouts.py)
+    ajoute_le       TEXT
 );
 
 -- Acte de confirmation du club (1 par club × compétition) ----------

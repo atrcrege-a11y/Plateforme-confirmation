@@ -194,7 +194,7 @@ def _upsert_qualifie(conn, comp_id, club_id, q, stats):
     if row:
         conn.execute(
             "UPDATE qualifie SET nom=?, prenom=?, section=?, equipe=?, rang=?, rang_label=?,"
-            " genre=?, absent_import=NULL WHERE id=?",
+            " genre=?, absent_import=NULL, ajoute_par=NULL, ajoute_le=NULL WHERE id=?",
             (nom, prenom, section, equipe, rang, rang_label, genre, row["id"]),
         )
         stats["qualifies_maj"] += 1
@@ -213,13 +213,14 @@ def marquer_absents(conn, comp_id, recus, genres):
     """Marque les tireurs absents du dernier envoi. Retourne le nombre d'absents.
 
     `genres` : genres couverts par l'envoi (None = tous). Un envoi « Dames » seul
-    ne dit rien des Hommes déjà en ligne.
+    ne dit rien des Hommes déjà en ligne. Les tireurs ajoutés par le secrétariat
+    ne viennent pas de SelecGE : jamais marqués.
     """
     if not recus:  # envoi vide : on ne conclut rien
         return 0
     n = 0
     quand = horodatage()
-    for r in conn.execute("SELECT id, genre FROM qualifie WHERE competition_id=?",
+    for r in conn.execute("SELECT id, genre FROM qualifie WHERE competition_id=? AND ajoute_par IS NULL",
                           (comp_id,)).fetchall():
         if r["id"] in recus or (genres and r["genre"] and r["genre"] not in genres):
             continue

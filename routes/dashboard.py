@@ -10,6 +10,7 @@ from flask import Blueprint, jsonify, abort, render_template, Response, request
 from db import get_connection
 from champs import champs_tireur
 import dashboard as dash
+import ajouts
 import archives
 import auth
 import reprise
@@ -221,6 +222,22 @@ def envoyer_lien(confirmation_id):
         return jsonify({"sent": True, "dry_run": False,
                         "destinataires": adresses, "lien_envoye_le": quand,
                         "lien_envoye_par": par, "confirmations": ids})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/tireurs/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def ajouter_tireur(comp_id):
+    """Tireur hors sélection, ajouté à la demande d'un club (épreuves open)."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400, description="Demande incomplète")
+    conn = get_connection()
+    try:
+        return jsonify(ajouts.ajouter(conn, comp_id, data, auth.utilisateur_courant()["email"])), 201
+    except ajouts.AjoutRefuse as e:
+        return jsonify({"error": str(e), "a_confirmer": e.a_confirmer}), e.code
     finally:
         conn.close()
 

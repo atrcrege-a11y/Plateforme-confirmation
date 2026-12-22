@@ -3,7 +3,7 @@ import os
 import re
 from db import get_connection, DB_PATH, BASE_DIR
 
-SCHEMA_VERSION = 12  # incrémenter à chaque nouvelle migration
+SCHEMA_VERSION = 13  # incrémenter à chaque nouvelle migration
 
 MIGRATIONS = {
     2: [
@@ -74,6 +74,10 @@ MIGRATIONS = {
         " PRIMARY KEY (confirmation_id, palier, date_limite))",
         "CREATE TABLE IF NOT EXISTS echec_connexion ("
         " email TEXT NOT NULL, ip TEXT NOT NULL, quand REAL NOT NULL)",
+    ],
+    13: [  # tireurs ajoutés par le secrétariat (Clément, 2026-12-22)
+        "ALTER TABLE qualifie ADD COLUMN ajoute_par TEXT",
+        "ALTER TABLE qualifie ADD COLUMN ajoute_le TEXT",
     ],
 }
 

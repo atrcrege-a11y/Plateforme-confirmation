@@ -203,7 +203,8 @@
 
   function carte(c){
     const div = document.createElement("div");
-    div.className = "card";
+    div.className = "card"; div.id = 'comp-' + c.id;
+    COMPS[c.id] = c;
     const pct = c.clubs_total ? Math.round(100 * c.clubs_confirmes / c.clubs_total) : 0;
     const complet = c.clubs_total > 0 && c.clubs_en_attente === 0;
     const attendusTotal = c.clubs.reduce((s,k) => s + (k.attendus_total || 0), 0);
@@ -227,7 +228,7 @@
                  ? '<span class="badge warn">Sans réponse</span>'
                  : (t.present ? '<span class="badge ok">Confirmé</span>' : '<span class="badge ko">Désisté</span>');
                return `<tr>
-                 <td>${esc(t.nom)} ${esc(t.prenom)}${t.absent_import ? ' <span class="badge ko">Absent du dernier envoi</span>' : ''}</td>
+                 <td>${esc(t.nom)} ${esc(t.prenom)}${t.absent_import ? ' <span class="badge ko">Absent du dernier envoi</span>' : ''}${t.ajoute_par && !t.absent_import ? ` <span class="badge info" title="Ajouté le ${esc(dateFR(t.ajoute_le))} par ${esc(t.ajoute_par).replace(/"/g, '&quot;')}">Ajouté par le secrétariat</span>${c.archivee ? '' : ` <button style="${BTN};font-size:12px;padding:2px 9px" onclick="traiterAbsents(${c.id}, [${t.qualifie_id}], 'retirer')">Retirer</button>`}` : ''}</td>
                  <td>${esc(t.equipe || t.section || '—')}</td>
                  <td>${pres}</td>
                  ${champ ? `<td>${esc(t[champ.key] || '—')}</td>` : ''}
@@ -291,6 +292,10 @@
         <thead><tr><th>Club</th><th>Statut</th><th style="text-align:center">Confirmés</th><th style="text-align:center">Désistés</th><th style="text-align:center">Sans réponse</th><th style="text-align:center">Arbitres</th><th>Validé le</th><th>Lien club</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="8" class="mut">Aucun club.</td></tr>'}</tbody>
       </table>
+      ${c.archivee || c.format !== 'individuel' ? '' : `<div style="margin:10px 0 0">
+        <button id="btnajout-${c.id}" onclick="ouvrirAjout(${c.id})" style="${BTN}">+ Ajouter un tireur</button>
+        <span id="ajoutmsg-${c.id}" class="mut" role="status" style="margin-left:8px"></span>
+        <div id="ajout-${c.id}"></div></div>`}
       <p class="mut" style="font-size:12px;margin:8px 0 0"><b>Répondu</b> : tous les tireurs du club ont une réponse · <b>Partiel</b> : le club a validé mais certains tireurs sont restés « Sans réponse » · <b>En attente</b> : le club n'a pas encore validé.</p>`;
     return div;
   }
@@ -326,6 +331,68 @@
   async function changementDate(compId, meme){
     if(meme && !confirm("Reporter la compétition existante à la nouvelle date ?\nLes réponses déjà données sont conservées. Les clubs ne sont pas prévenus : renvoyez-leur le lien si besoin.")) return;
     if(await poster('/api/dashboard/changement-date/'+compId, {meme})) charger();
+  }
+
+  // Tireur hors sélection, ajouté à la demande d'un club (Clément, 2026-12-22)
+  const COMPS = {}, SECTION_AJOUT = 'Ajout secrétariat';
+  const CHAMP_CSS = 'display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)';
+  const SAISIE_CSS = 'font:inherit;font-size:13px;color:inherit;padding:7px 9px;border:1px solid var(--bord);border-radius:8px;background:#fff;min-width:150px;max-width:260px';
+  async function ouvrirAjout(id){
+    const box = document.getElementById('ajout-'+id), c = COMPS[id];
+    const message = document.getElementById('ajoutmsg-'+id);
+    message.textContent = '';
+    if(box.innerHTML){ box.innerHTML = ''; return; }
+    const r = await fetch('/api/clubs');
+    if(!r.ok){ message.textContent = 'Erreur : liste des clubs indisponible'; return; }
+    const {clubs} = await r.json();
+    const tous = c.clubs.flatMap(k => k.attendus || []);
+    const parGenre = !tous.length || tous.some(t => t.genre);
+    const sections = [...new Set([SECTION_AJOUT, ...tous.map(t => t.section).filter(Boolean)])];
+    const champ = champFor(c.champs);
+    const liste = (nom, opts) => `<select name="${nom}" style="${SAISIE_CSS}">${opts}</select>`;
+    const lab = (titre, html) => `<label style="${CHAMP_CSS}">${titre}${html}</label>`;
+    box.innerHTML = `<form style="margin-top:10px;padding:12px;border:1px solid var(--bord);border-radius:9px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--txt)">
+        ${lab('Club', liste('club_id', '<option value="">Choisir…</option>' + clubs.map(k => `<option value="${k.id}">${esc(k.nom)}</option>`).join('')))}
+        ${lab('Nom', `<input name="nom" maxlength="100" autocomplete="off" style="${SAISIE_CSS}">`)}
+        ${lab('Prénom', `<input name="prenom" maxlength="100" autocomplete="off" style="${SAISIE_CSS}">`)}
+        ${parGenre ? lab('Épreuve', liste('genre', (c.genre === 'H' || c.genre === 'D' ? '' : '<option value="">Choisir…</option>')
+          + [['H','Hommes'],['D','Dames']].filter(([g]) => !['H','D'].includes(c.genre) || g === c.genre).map(([g, l]) => `<option value="${g}">${l}</option>`).join(''))) : ''}
+        ${lab('Section', liste('section', sections.map(s => `<option>${esc(s)}</option>`).join('')))}
+        ${lab('Participation', liste('presence', '<option value="attente">Sans réponse</option><option value="oui">Confirmé</option>'))}
+        ${champ ? lab(esc(champ.label), liste(champ.key, '<option value="">—</option>' + champ.options.map(o => `<option>${esc(o)}</option>`).join(''))) : ''}
+      </div>
+      <p class="mut" style="font-size:12px;margin:10px 0">« Sans réponse » : le club confirmera lui-même par son lien${c.close ? ' (impossible ici : les réponses sont closes, choisissez « Confirmé »)' : ''}.
+        Aucun mail ne part à l'ajout. Club absent de la liste : créez-le d'abord dans la page <a href="/clubs">Clubs</a>.</p>
+      <button type="submit" style="${BTN}">Ajouter</button>
+      <button type="button" onclick="ouvrirAjout(${id})" style="${BTN}">Annuler</button>
+      <span class="msg" role="alert" style="margin-left:8px;font-size:13px;color:var(--err)"></span></form>`;
+    const form = box.firstElementChild;
+    form.addEventListener('submit', e => { e.preventDefault(); envoyerAjout(id, form); });
+    form.elements.club_id.focus();
+  }
+  async function envoyerAjout(id, form, forcer){
+    const d = Object.fromEntries(new FormData(form)), msg = form.querySelector('.msg');
+    const bouton = form.querySelector('[type=submit]');
+    d.club_id = +d.club_id || null; d.forcer = !!forcer;
+    bouton.disabled = true; msg.textContent = '';
+    const r = await fetch('/api/dashboard/tireurs/'+id, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(d)})
+      .catch(() => null);
+    const rep = r ? await r.json().catch(() => ({})) : {error: 'connexion impossible'};
+    bouton.disabled = false;
+    if(!r || !r.ok){
+      if(rep.a_confirmer && !forcer && confirm(rep.error + '.\n\nL\'ajouter quand même ?')) return envoyerAjout(id, form, true);
+      msg.textContent = rep.error || 'Erreur ' + r.status;
+      return;
+    }
+    await charger();
+    const det = document.getElementById('det-'+rep.confirmation_id), ok = document.getElementById('ajoutmsg-'+id);
+    if(det){ det.parentElement.classList.add('open'); det.parentElement.previousElementSibling.classList.add('open'); }
+    if(ok){
+      ok.style.color = 'var(--ok)';
+      ok.textContent = `${rep.nom} ${rep.prenom} (${rep.club}) : ajout enregistré.` + (rep.club_ajoute ? ' Ce club entre dans la compétition : pensez à lui envoyer son lien.' : '');
+    }
+    (det || document.getElementById('comp-'+id)).scrollIntoView({block: 'center'});
   }
 
   const CLUBS = {}, ARBS = {};
