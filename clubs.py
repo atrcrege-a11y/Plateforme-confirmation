@@ -66,6 +66,11 @@ def destinataires(email, email2=None):
     return out
 
 
+def adresses_envoi(email, email2=None):
+    """Adresses où un mail au club arrive vraiment : l'adresse provisoire est exclue."""
+    return [e for e in destinataires(email, email2) if e.lower() != placeholder()]
+
+
 def lister(conn):
     ph = placeholder()
     rows = conn.execute(
@@ -130,6 +135,10 @@ def modifier(conn, club_id, correspondant, email, email2, nom=None):
         return err
     conn.execute("UPDATE club SET nom=?, correspondant=?, email=?, email2=? WHERE id=?",
                  (nom, correspondant or None, email, email2 or None, club_id))
+    if cle(nom) != cle(row["nom"]):  # SelecGE peut encore envoyer l'ancien nom
+        conn.execute("INSERT OR REPLACE INTO club_alias(cle, club_id) VALUES (?,?)",
+                     (cle(row["nom"]), club_id))
+        conn.execute("DELETE FROM club_alias WHERE cle=?", (cle(nom),))
     conn.commit()
     return []
 
@@ -264,10 +273,14 @@ def lire_fichier(contenu, nom_fichier):
 def apercu(conn, lignes):
     """Compare le fichier à la base, sans rien écrire."""
     base = {cle(c["nom"]): c for c in lister(conn)}
+    noms = {c["id"]: k for k, c in base.items()}
+    alias = {r["cle"]: noms[r["club_id"]] for r in conn.execute("SELECT * FROM club_alias")}
     vus, ajouts, modifs, identiques, erreurs = set(), [], [], 0, []
     for l in lignes:
         err = verifier(l["nom"], l["email"], l["email2"])
         k = cle(l["nom"])
+        if k not in base:  # ancien nom d'un club renommé
+            k = alias.get(k, k)
         if not err and k in vus:
             err = ["club présent deux fois dans le fichier"]
         if err:

@@ -156,3 +156,26 @@ def test_migration_colonnes_lien_envoye(tmp_path, version_depart):
     cols = _colonnes(db, "confirmation")
     assert "lien_envoye_le" in cols and "lien_envoye_par" in cols
     assert migrate.migrate(db) == migrate.SCHEMA_VERSION  # rejouable sans erreur
+
+
+def test_migration_v11_donne_le_schema_neuf(tmp_path, db_path):
+    """Une base v11 (production au 22/12/2026) migrée = une base neuve, données gardées."""
+    import subprocess
+    v11 = subprocess.run(["git", "show", "fdb3ff6:schema.sql"], capture_output=True,
+                         text=True, cwd=os.path.dirname(migrate.__file__))
+    if v11.returncode != 0:
+        pytest.skip("historique git indisponible")
+    db = str(tmp_path / "v11.db")
+    conn = get_connection(db)
+    conn.executescript(v11.stdout)
+    conn.execute("PRAGMA user_version = 11")
+    _seed(conn)
+    conn.close()
+    assert migrate.migrate(db) == migrate.SCHEMA_VERSION
+    conn = get_connection(db)
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    assert conn.execute("SELECT nom FROM qualifie").fetchone()[0] == "Durand"
+    conn.close()
+    for t in tables:
+        assert sorted(_colonnes(db, t)) == sorted(_colonnes(db_path, t)), t
+    assert {"club_alias", "relance", "echec_connexion"} <= set(tables)

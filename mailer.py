@@ -1,10 +1,12 @@
 """mailer.py — Notifications email (secrétariat + clubs). Best-effort."""
+import datetime
 import os
 import re
 import smtplib
 import ssl
 from email.message import EmailMessage
 
+ADRESSE_MANQUANTE = "adresse du club à renseigner (page Clubs)"
 RECIPIENTS_DEFAUT = "atrcrege@gmail.com,thomas.ducourant@gmail.com"
 
 
@@ -450,11 +452,27 @@ def _envoyer(recipients, sujet, corps, html=None):
             s.starttls(context=ssl.create_default_context())
             if user and pwd:
                 s.login(user, pwd)
-            s.send_message(msg)
+            refus = s.send_message(msg)
         resultat["sent"] = True
+        if refus:  # une des adresses a été refusée, les autres ont reçu le mail
+            resultat["error"] = "adresse refusée : " + ", ".join(refus)
     except Exception as e:
         resultat["error"] = str(e)
     return resultat
+
+
+def noter_envoi(conn, confirmation_ids, objet, *resultats):
+    """Garde l'état du dernier mail d'un club, affiché au tableau de bord en cas
+    d'échec. `resultats` : (à qui, résultat de _envoyer). Un essai à blanc (SMTP
+    non configuré) ne compte pas."""
+    if all(r["dry_run"] for _, r in resultats):
+        return
+    erreurs = [f"{qui} : {r['error']}" for qui, r in resultats if r["error"]]
+    quand = datetime.datetime.now().isoformat(timespec="seconds")
+    conn.executemany(
+        "UPDATE confirmation SET mail_objet=?, mail_le=?, mail_erreur=? WHERE id=?",
+        [(objet, quand, " ; ".join(erreurs)[:500] or None, i) for i in confirmation_ids])
+    conn.commit()
 
 
 def notifier_confirmation(competition_nom, club_nom, tireurs, arbitres, modification=False):
@@ -492,7 +510,7 @@ def notifier_accuse_club(competition_nom, club_nom, club_email, tireurs, arbitre
     adresses = _adresses(club_email)
     if not adresses:
         return {"sent": False, "dry_run": False, "recipients": [],
-                "subject": None, "error": "club_email manquant"}
+                "subject": None, "error": ADRESSE_MANQUANTE}
     sujet, corps = construire_accuse_club(competition_nom, club_nom, tireurs, arbitres,
                                           modification=modification, lien=lien, rappel=rappel)
     intro = ("Votre sélection a bien été mise à jour." if modification
@@ -518,7 +536,11 @@ def notifier_rappel_club(club_email, club_nom, competition_nom,
                                      autres=autres, manquants=manquants)
     html = construire_rappel_html(club_nom, competition_nom, date_limite, jours_restants, lien,
                                   rappel=rappel, autres=autres, manquants=manquants)
-    return _envoyer(_adresses(club_email), sujet, corps, html)
+    adresses = _adresses(club_email)
+    if not adresses:
+        return {"sent": False, "dry_run": False, "recipients": [],
+                "subject": sujet, "error": ADRESSE_MANQUANTE}
+    return _envoyer(adresses, sujet, corps, html)
 
 
 def notifier_invitation_club(club_email, club_nom, competition_nom, date_limite, lien,

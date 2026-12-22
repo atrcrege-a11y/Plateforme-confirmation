@@ -14,6 +14,7 @@ from arbitrage import NIVEAUX_ARBITRE
 import dashboard as dash
 import archives
 import auth
+import reprise
 
 bp = Blueprint("dashboard", __name__)
 
@@ -166,9 +167,9 @@ def envoyer_lien(confirmation_id):
     demande du secrétariat (Clément, 2026-12-19). La date du dernier envoi
     réussi est gardée pour l'affichage.
     """
-    from clubs import destinataires
+    from clubs import adresses_envoi
     from rappels import base_url
-    from mailer import notifier_invitation_club
+    from mailer import noter_envoi, notifier_invitation_club
     from evenement import confirmations_liees
     conn = get_connection()
     try:
@@ -183,9 +184,9 @@ def envoyer_lien(confirmation_id):
             abort(404, description="Confirmation inconnue")
         if r["archivee"]:
             return jsonify({"error": "Compétition archivée : restaurez-la pour envoyer le lien"}), 409
-        adresses = destinataires(r["email"], r["email2"])
-        if not adresses:
-            return jsonify({"error": "Aucune adresse mail pour ce club (page Clubs)"}), 400
+        adresses = adresses_envoi(r["email"], r["email2"])
+        if not adresses:  # vide ou provisoire : le club ne recevrait rien
+            return jsonify({"error": "Adresse du club à renseigner dans la page Clubs"}), 400
         # Indiv + équipes du même événement : un seul mail, un seul lien (la
         # page regroupe les deux), lien de l'individuel en priorité.
         moi = {"id": confirmation_id, "token": r["token"], "competition_nom": r["comp_nom"],
@@ -197,6 +198,7 @@ def envoyer_lien(confirmation_id):
         res = notifier_invitation_club(adresses, r["club_nom"], tete["competition_nom"],
                                        tete["date_limite"], lien, rappel=tete["rappel"],
                                        autres=autres)
+        noter_envoi(conn, [g["id"] for g in groupe], "Lien", ("club", res))
         if not res["sent"] and not res["dry_run"]:
             return jsonify({"error": f"Échec de l'envoi : {res['error']}",
                             "destinataires": adresses}), 502
@@ -211,6 +213,43 @@ def envoyer_lien(confirmation_id):
         return jsonify({"sent": True, "dry_run": False,
                         "destinataires": adresses, "lien_envoye_le": quand,
                         "lien_envoye_par": par, "confirmations": ids})
+    finally:
+        conn.close()
+
+
+# ── Écarts avec le dernier envoi SelecGE ──────────────────────────
+
+@bp.route("/api/dashboard/absents/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def traiter_absents(comp_id):
+    """Tireurs absents du dernier envoi : action « retirer » ou « garder »."""
+    data = request.get_json(silent=True) or {}
+    ids, action = data.get("ids"), data.get("action")
+    if not isinstance(ids, list) or action not in ("retirer", "garder"):
+        abort(400, description="Demande incomplète")
+    conn = get_connection()
+    try:
+        return jsonify({"traites": getattr(reprise, action)(conn, comp_id, ids)})
+    finally:
+        conn.close()
+
+
+@bp.route("/api/dashboard/changement-date/<int:comp_id>", methods=["POST"])
+@auth.api_auth(*VUE)
+def changement_date(comp_id):
+    """meme=true : même compétition reportée ; meme=false : compétition différente."""
+    meme = (request.get_json(silent=True) or {}).get("meme")
+    if not isinstance(meme, bool):
+        abort(400, description="Demande incomplète")
+    conn = get_connection()
+    try:
+        if meme:
+            return jsonify(reprise.reporter_date(conn, comp_id))
+        if not reprise.marquer_distincte(conn, comp_id):
+            abort(404, description="Compétition introuvable")
+        return jsonify({"distincte": True})
+    except reprise.RepriseRefusee as e:
+        return jsonify({"error": str(e)}), 409
     finally:
         conn.close()
 

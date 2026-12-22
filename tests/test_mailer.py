@@ -143,7 +143,7 @@ def test_notifier_accuse_club_vers_le_club():
 def test_notifier_accuse_club_sans_email_ne_part_pas():
     r = mailer.notifier_accuse_club("CDF", "CE X", "", TIREURS, [])
     assert r["sent"] is False and r["recipients"] == []
-    assert r["error"] == "club_email manquant"
+    assert r["error"] == mailer.ADRESSE_MANQUANTE
 
 
 # -- Modification par le club + notification de création ----------------

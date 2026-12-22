@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Mot de passe — Escrime Grand Est{% endblock %}
+{% block header_title %}Mot de passe{% endblock %}
+{% block header_sub %}{{ user.nom }} · {{ user.email }}{% endblock %}
+
+{% block header_right %}
+<div class="userbar">
+  <a href="/dashboard">Tableau de bord</a>
+  <a href="/clubs">Clubs</a>
+  <a href="/logout">Déconnexion</a>
+</div>
+{% endblock %}
+
+{% block head_extra %}
+<style>
+  .mdp{max-width:420px;margin:0 auto}
+  .mdp label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+  .mdp input{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--bord);border-radius:8px}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wrap">
+  <form class="card mdp" method="post">
+    {% if ok %}<p style="margin:0"><span class="badge ok">Enregistré</span> Votre mot de passe est changé. Vos autres appareils devront se reconnecter.</p>{% endif %}
+    {% if erreur %}<p class="err" style="margin:0">{{ erreur }}</p>{% endif %}
+    <input type="hidden" autocomplete="username" value="{{ user.email }}">
+    <label for="actuel">Mot de passe actuel</label>
+    <input id="actuel" name="actuel" type="password" autocomplete="current-password" required>
+    <label for="nouveau">Nouveau mot de passe ({{ mdp_min }} caractères minimum)</label>
+    <input id="nouveau" name="nouveau" type="password" autocomplete="new-password" minlength="{{ mdp_min }}" required>
+    <label for="encore">Nouveau mot de passe, encore une fois</label>
+    <input id="encore" name="encore" type="password" autocomplete="new-password" minlength="{{ mdp_min }}" required>
+    <button class="btn" style="margin-top:16px">Changer le mot de passe</button>
+  </form>
+</div>
+{% endblock %}
